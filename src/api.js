@@ -1,9 +1,10 @@
 // Alle netwerkverzoeken. Uitsluitend open diensten zonder API-sleutel.
-import { VENUE_TYPES, normalizeVenue, dedupeVenues } from './core.js';
+import { VENUE_TYPES, normalizeVenue, dedupeVenues, normalizeEetVenue } from './core.js';
 
 const PHOTON = 'https://photon.komoot.io';
 const OSRM = profile => `https://routing.openstreetmap.de/routed-${profile}`;
 const TRANSITOUS = 'https://api.transitous.org/api/v5/plan';
+const EETNU = 'https://api.eet.nu/venues';
 const OVERPASS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
@@ -98,38 +99,124 @@ export async function transitPlan(from, to, when, arriveBy = true) {
   return options.reduce((best, it) => (it.duration < best.duration ? it : best));
 }
 
-/* ── Horeca (Overpass) ── */
-const venueCache = new Map(); // zelfde zoekvraag (bijv. na een andere wens) niet opnieuw ophalen
+/* ── Overpass (OpenStreetMap-data) ── */
+const overpassCache = new Map(); // zelfde vraag (bijv. na een andere wens) niet opnieuw ophalen
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /**
  * De publieke Overpass-servers zijn soms kort overbelast. We proberen alle servers,
  * en doen daarna nog twee rondes met oplopende wachttijd.
  */
-export async function fetchVenues(types, center, radius, { onRetry } = {}) {
-  const amenities = [...types].map(t => VENUE_TYPES[t].amenity).sort().join('|');
-  const query = `[out:json][timeout:25];nwr["amenity"~"^(${amenities})$"]["name"](around:${Math.round(radius)},${center.lat.toFixed(5)},${center.lon.toFixed(5)});out center tags;`;
-  if (venueCache.has(query)) return venueCache.get(query);
-  for (const [round, wait] of [0, 4000, 10000].entries()) {
-    if (wait) { onRetry?.(round, wait); await sleep(wait); }
+async function overpass(query, { onRetry, deadline = 45000 } = {}) {
+  if (overpassCache.has(query)) return overpassCache.get(query);
+  const stop = Date.now() + deadline;
+  for (const [round, wait] of [0, 3000, 8000].entries()) {
+    if (wait) {
+      if (Date.now() + wait > stop) break;
+      onRetry?.(round, wait);
+      await sleep(wait);
+    }
     for (const endpoint of OVERPASS) {
+      const left = stop - Date.now();
+      if (left < 1500) break;
       try {
         const data = await fetchJSON(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: 'data=' + encodeURIComponent(query),
-          timeout: 30000
+          timeout: Math.min(15000, left)
         });
-        const venues = dedupeVenues((data.elements || [])
-          .filter(el => !el.tags?.disused && el.tags?.access !== 'private')
-          .map(normalizeVenue)
-          .filter(Boolean));
-        venueCache.set(query, venues);
-        return venues;
+        const elements = data.elements || [];
+        overpassCache.set(query, elements);
+        return elements;
       } catch (err) {
         console.warn(`Overpass ${endpoint} faalde:`, err.message);
       }
     }
   }
-  throw new ApiError('De horecadatabase (OpenStreetMap/Overpass) is even overbelast. Probeer het over een minuut opnieuw.');
+  throw new ApiError('De kaartdatabase (OpenStreetMap/Overpass) is even overbelast. Probeer het over een minuut opnieuw.');
+}
+
+const around = (r, c) => `(around:${Math.round(r)},${c.lat.toFixed(5)},${c.lon.toFixed(5)})`;
+
+/** Horeca plus speeltuinen en kinderboerderijen in de buurt (voor het kindvriendelijk-filter). */
+export async function fetchVenues(types, center, radius, opts) {
+  const amenities = [...new Set([...types].map(t => VENUE_TYPES[t].amenity))].sort().join('|');
+  const a = around(radius, center);
+  const kidsR = around(radius + 300, center);
+  const query = `[out:json][timeout:25];(nwr["amenity"~"^(${amenities})$"]["name"]${a};nwr["leisure"="playground"]${kidsR};nwr["zoo"="petting_zoo"]${kidsR};);out center tags;`;
+  const elements = await overpass(query, opts);
+  const point = el => ({ lat: el.lat ?? el.center?.lat, lon: el.lon ?? el.center?.lon });
+  return {
+    venues: dedupeVenues(elements
+      .filter(el => el.tags?.amenity && !el.tags.disused && el.tags.access !== 'private')
+      .map(normalizeVenue)
+      .filter(Boolean)),
+    playgrounds: elements.filter(el => el.tags?.leisure === 'playground' && el.tags?.access !== 'private').map(point),
+    petZoos: elements.filter(el => el.tags?.zoo === 'petting_zoo').map(point)
+  };
+}
+
+/* ── Plaatsen ── */
+let placesPromise;
+const BENELUX = c => c.lat > 49.4 && c.lat < 53.7 && c.lon > 2.4 && c.lon < 7.3;
+const kindFor = pop => (pop >= 60000 ? 'city' : pop >= 15000 ? 'town' : 'village');
+
+/**
+ * Steden en dorpen rond een punt. Binnen Nederland, België en Luxemburg uit de
+ * meegeleverde lijst (snel, werkt ook als Overpass druk is); daarbuiten via Overpass.
+ */
+export async function fetchTowns(center, radius, opts) {
+  if (BENELUX(center)) {
+    placesPromise ??= fetch(new URL('../data/places.json', import.meta.url)).then(r => r.json());
+    const { places } = await placesPromise;
+    const { haversine } = await import('./core.js');
+    return places
+      .map(([name, lat, lon, population]) => ({ name, lat, lon, population, kind: kindFor(population) }))
+      .filter(t => haversine(center, t) <= radius);
+  }
+  const query = `[out:json][timeout:25];node["place"~"^(city|town)$"]["name"]${around(radius, center)};out tags;`;
+  const elements = await overpass(query, opts);
+  return elements.map(el => {
+    const population = Number(String(el.tags.population || '').replace(/\D/g, '')) || 0;
+    return { name: el.tags.name, lat: el.lat, lon: el.lon, population, kind: population ? kindFor(population) : el.tags.place };
+  });
+}
+
+/** Voer async taken uit met een maximum aantal tegelijk (spaart de gratis diensten). */
+export async function pool(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); }
+  }));
+  return out;
+}
+
+/* ── Eet.nu (beoordelingen en labels; bronvermelding verplicht) ── */
+const eetCache = new Map();
+
+/**
+ * Eet.nu-zaken rond een punt, best beoordeeld eerst. Met `tag` (bijv. "terrace")
+ * alleen zaken met dat label. Faalt stil: Eet.nu is een aanvulling, geen voorwaarde.
+ */
+export async function fetchEetnu(center, radius, tag = null) {
+  const p = new URLSearchParams({
+    geolocation: `${center.lat.toFixed(5)},${center.lon.toFixed(5)}`,
+    max_distance: (radius / 1000).toFixed(1), // kilometers
+    sort_by: 'rating',
+    per_page: '100'
+  });
+  if (tag) p.set('tags', tag);
+  const url = `${EETNU}?${p}`;
+  if (eetCache.has(url)) return eetCache.get(url);
+  try {
+    const data = await fetchJSON(url, { timeout: 12000, headers: { Accept: 'application/json' } });
+    const list = (data.results || []).map(normalizeEetVenue).filter(Boolean);
+    eetCache.set(url, list);
+    return list;
+  } catch (err) {
+    console.warn('Eet.nu niet bereikbaar:', err.message);
+    return [];
+  }
 }

@@ -1,16 +1,29 @@
 // Pure functies zonder DOM of netwerk, zodat ze met `node --test` te testen zijn.
 
 export const VENUE_TYPES = {
-  cafe:        { label: 'Café / koffie', amenity: 'cafe' },
-  restaurant:  { label: 'Restaurant',    amenity: 'restaurant' },
-  bar:         { label: 'Bar',           amenity: 'bar' },
-  pub:         { label: 'Kroeg',         amenity: 'pub' },
-  biergarten:  { label: 'Biertuin',      amenity: 'biergarten' },
-  fast_food:   { label: 'Snackbar',      amenity: 'fast_food' },
-  ice_cream:   { label: 'IJssalon',      amenity: 'ice_cream' }
+  cafe:       { label: 'Café',       amenity: 'cafe' },
+  restaurant: { label: 'Restaurant', amenity: 'restaurant' },
+  bar:        { label: 'Bar',        amenity: 'bar' },
+  pub:        { label: 'Kroeg',      amenity: 'pub' },
+  biergarten: { label: 'Biertuin',   amenity: 'biergarten' },
+  ice_cream:  { label: 'IJssalon',   amenity: 'ice_cream' }
 };
 
+/** Gelegenheid in plaats van OSM-typen: één keuze, logische set plekken. */
+export const OCCASIONS = {
+  coffee:   { label: 'Koffie',         types: ['cafe'],                     eet: /lunchroom|sandwich|bakery|coffee|koffie|pancake|tea/i },
+  food:     { label: 'Lunch of diner', types: ['restaurant', 'cafe'],       eet: /./ },
+  drinks:   { label: 'Borrel',         types: ['bar', 'pub', 'biergarten'], eet: /tapas|wine|wijn|beer|bier|grand caf|eetcaf|bistro/i },
+  kids:     { label: 'Met kinderen',   types: ['restaurant', 'cafe', 'biergarten', 'ice_cream'], eet: /./, kids: true },
+  icecream: { label: 'IJsje',          types: ['ice_cream'],                eet: /ice|ijs|gelato/i }
+};
+
+/** Eet.nu-categorieën die we nooit voorstellen voor een afspraak. */
+export const EET_EXCLUDE = /snack|fast ?food|food vendor|kebab|shoarma|friet|frites|take ?away|afhaal|delivery|bezorg|hamburger restaurant|home dinner|catering/i;
+
 export const EXTRA_FILTERS = {
+  topRated:   { label: 'Goed beoordeeld' },
+  noChains:   { label: 'Geen ketens' },
   terrace:    { label: 'Terras' },
   veg:        { label: 'Vegetarisch' },
   wheelchair: { label: 'Rolstoeltoegankelijk' },
@@ -23,7 +36,8 @@ export const MODES = {
   transit: { label: 'OV',    icon: '🚆', osrm: null,   gmaps: 'transit' }
 };
 
-export const RADIUS_STEPS = [1000, 2000, 3000, 5000, 10000];
+export const PERSON_COLORS = ['#d1495b', '#0b4f9c', '#2e8b57', '#d98a00', '#6a4c93', '#00838f'];
+export const MAX_PERSONS = 6;
 export const FAIR_THRESHOLD_MIN = 10;
 
 /* ── Geo ── */
@@ -36,6 +50,17 @@ export function haversine(a, b) {
 
 export function fmtDist(m) {
   return m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(m / 10) * 10} m`;
+}
+
+export function centroid(points) {
+  const n = points.length;
+  return { lat: points.reduce((s, p) => s + p.lat, 0) / n, lon: points.reduce((s, p) => s + p.lon, 0) / n };
+}
+
+export function maxSpread(points) {
+  let m = 0;
+  for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) m = Math.max(m, haversine(points[i], points[j]));
+  return m;
 }
 
 export function fmtMin(min) {
@@ -203,27 +228,97 @@ export function isOpenAt(raw, date) {
 }
 
 /* ── Horeca uit OpenStreetMap ── */
+const yes = v => v === 'yes' || v === 'only';
+
 export function normalizeVenue(el) {
   const t = el.tags || {};
   const lat = el.lat ?? el.center?.lat, lon = el.lon ?? el.center?.lon;
   if (lat == null || lon == null || !t.name) return null;
   const street = [t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' ');
-  const veg = ['yes', 'only'].includes(t['diet:vegetarian']) || ['yes', 'only'].includes(t['diet:vegan']);
+  const cuisine = (t.cuisine || '').toLowerCase();
   return {
     id: `${el.type}/${el.id}`,
     name: t.name,
     kind: t.amenity,
     lat, lon,
-    cuisine: t.cuisine ? t.cuisine.split(';').map(c => c.trim().replace(/_/g, ' ')).slice(0, 3).join(', ') : '',
+    cuisine: cuisine ? cuisine.split(';').map(c => c.trim().replace(/_/g, ' ')).slice(0, 3).join(', ') : '',
     address: [street, t['addr:city']].filter(Boolean).join(', '),
     website: t.website || t['contact:website'] || '',
     phone: t.phone || t['contact:phone'] || '',
     terrace: t.outdoor_seating === 'yes',
-    veg,
+    hasTerraceInfo: t.outdoor_seating != null,
+    veg: yes(t['diet:vegetarian']) || yes(t['diet:vegan']),
     wheelchair: t.wheelchair || '',
-    openingHours: t.opening_hours || ''
+    openingHours: t.opening_hours || '',
+    chain: !!(t.brand || t['brand:wikidata']),
+    notable: !!(t.wikidata || t.wikipedia),
+    description: t.description || '',
+    kidsArea: ['yes', 'indoor', 'outdoor'].includes(t.kids_area),
+    highchair: t.highchair === 'yes',
+    changingTable: t.changing_table === 'yes',
+    pancake: /pancake|pannenkoek/.test(cuisine) || /pannenkoek/i.test(t.name)
   };
 }
+
+/* ── Eet.nu ── */
+const EET_KIND = c => (/ice|ijs|gelato/i.test(c) ? 'ice_cream' : /lunchroom|sandwich|coffee|bakery|tea/i.test(c) ? 'cafe' : 'restaurant');
+
+export function normalizeEetVenue(r) {
+  const g = r.geolocation || {};
+  if (g.latitude == null || g.longitude == null || !r.name) return null;
+  const a = r.address || {};
+  return {
+    id: `eet/${r.id}`,
+    eetId: r.id,
+    name: r.name,
+    kind: EET_KIND(r.category || ''),
+    lat: g.latitude, lon: g.longitude,
+    cuisine: (r.category || '').toLowerCase(),
+    category: r.category || '',
+    address: [a.street, a.city].filter(Boolean).join(', '),
+    website: r.website_url || '',
+    phone: r.telephone || r.mobile || '',
+    rating: typeof r.rating === 'number' ? r.rating : null,
+    reviews: r.counters?.reviews ?? 0,
+    eetUrl: r.url || '',
+    terrace: false, hasTerraceInfo: false, veg: false, wheelchair: '', openingHours: '',
+    chain: false, notable: false, description: '',
+    kidsArea: false, highchair: false, changingTable: false,
+    pancake: /pancake|pannenkoek/i.test(`${r.category} ${r.name}`)
+  };
+}
+
+const NAME_NOISE = /\b(restaurant|eetcaf[eé]|grand caf[eé]|caf[eé]|brasserie|bistro|lunchroom|de|het|'t|the|bar)\b|[^a-z0-9]/g;
+export const normName = n => n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(NAME_NOISE, '');
+
+/**
+ * Voeg Eet.nu-zaken samen met OSM: dezelfde zaak (zelfde kernnaam binnen 150 m)
+ * krijgt de beoordeling en link van Eet.nu; nieuwe zaken komen erbij.
+ */
+export function mergeSources(osm, eet) {
+  const out = osm.map(v => ({ ...v }));
+  for (const e of eet) {
+    const key = normName(e.name);
+    const match = key && out.find(v => haversine(v, e) < 150 && (normName(v.name) === key || (key.length > 4 && (normName(v.name).includes(key) || key.includes(normName(v.name)) && normName(v.name).length > 4))));
+    if (match) {
+      Object.assign(match, { rating: e.rating, reviews: e.reviews, eetUrl: e.eetUrl, eetId: e.eetId, category: e.category });
+      if (!match.website) match.website = e.website;
+      if (!match.address) match.address = e.address;
+      if (e.pancake) match.pancake = true;
+    } else {
+      out.push({ ...e });
+    }
+  }
+  return out;
+}
+
+/** Beoordeling gecorrigeerd voor weinig reviews (Bayesiaans gemiddelde rond 65). */
+export function adjustedRating(v, prior = 65, weight = 4) {
+  if (v.rating == null || !v.reviews) return null;
+  return (v.rating * v.reviews + prior * weight) / (v.reviews + weight);
+}
+export const TOP_RATED_MIN = 75;
+export const fmtGrade = r => (r / 10).toFixed(1).replace('.', ',');
 
 /** OSM kent één zaak soms als punt én als gebouw: ontdubbel op naam binnen 80 m. */
 export function dedupeVenues(list) {
@@ -232,65 +327,173 @@ export function dedupeVenues(list) {
     const key = v.name.trim().toLowerCase();
     const dup = out.find(o => o.name.trim().toLowerCase() === key && haversine(o, v) < 80);
     if (!dup) { out.push(v); continue; }
-    // Bewaar de variant met de meeste gegevens.
-    const score = x => [x.address, x.website, x.openingHours, x.cuisine].filter(Boolean).length + (x.terrace ? 1 : 0);
-    if (score(v) > score(dup)) out[out.indexOf(dup)] = v;
+    if (infoScore(v) > infoScore(dup)) out[out.indexOf(dup)] = v;
   }
   return out;
 }
 
-export function passesFilters(v, filters, moment) {
+const infoScore = x => [x.address, x.website, x.openingHours, x.cuisine, x.phone].filter(Boolean).length + (x.hasTerraceInfo ? 1 : 0);
+
+/**
+ * Kwaliteitsschatting zonder reviews. Signalen: de zaak is goed bijgehouden in OSM
+ * (website, openingstijden, keuken), is lokaal (geen keten), is bekend (Wikidata)
+ * en ligt in een levendig horecagebied. Ruwweg 0 tot 10.
+ */
+export function qualityScore(v, density = 0) {
+  const adj = adjustedRating(v);
+  const proxy = osmQuality(v, density);
+  // Met een beoordeling: die telt (0 tot 10), plus een klein beetje van de rest.
+  if (adj != null) return Math.round((Math.max(0, Math.min(10, (adj - 50) / 4)) + proxy * 0.15) * 10) / 10;
+  // Zonder beoordeling: schatting, begrensd zodat goed beoordeelde zaken voorgaan.
+  return Math.min(5, proxy);
+}
+
+function osmQuality(v, density) {
+  let s = 0;
+  if (v.website) s += 2;
+  if (v.openingHours) s += 1;
+  if (v.cuisine) s += 1;
+  if (v.phone) s += 0.5;
+  if (v.address) s += 0.5;
+  if (v.hasTerraceInfo) s += 0.5;
+  if (v.description) s += 0.5;
+  if (v.notable) s += 2;
+  if (v.chain) s -= 3;
+  s += Math.min(2, density / 8); // aantal andere zaken binnen 250 m
+  return Math.max(0, Math.round(s * 10) / 10);
+}
+
+/** Kindvriendelijke kenmerken van een zaak en de directe omgeving. */
+export function kidSignals(v, playgrounds = [], petZoos = [], eetKids = new Set(), eetFun = new Set()) {
+  const out = [];
+  if (eetFun.has(v.eetId)) out.push('Vermaak voor kinderen');
+  else if (eetKids.has(v.eetId)) out.push('Kindvriendelijk');
+  if (v.kidsArea) out.push('Kinderhoek');
+  if (playgrounds.some(p => haversine(p, v) <= 150)) out.push('Speeltuin vlakbij');
+  if (petZoos.some(p => haversine(p, v) <= 300)) out.push('Kinderboerderij vlakbij');
+  if (v.pancake) out.push('Pannenkoeken');
+  if (v.highchair) out.push('Kinderstoel');
+  if (v.changingTable) out.push('Verschoontafel');
+  return out;
+}
+
+export function passesFilters(v, filters, moment, { kids = false, relaxRating = false } = {}) {
+  if (filters.has('topRated') && !relaxRating && !((adjustedRating(v) ?? 0) >= TOP_RATED_MIN)) return false;
+  if (filters.has('noChains') && v.chain) return false;
   if (filters.has('terrace') && !v.terrace) return false;
   if (filters.has('veg') && !v.veg) return false;
   if (filters.has('wheelchair') && v.wheelchair !== 'yes') return false;
   if (filters.has('openOnly') && isOpenAt(v.openingHours, moment) === false) return false;
+  if (kids && (['bar', 'pub'].includes(v.kind) || !(v.kids?.length))) return false;
   return true;
 }
 
-/* ── Sorteren ── */
+/* ── Eerlijkheid en rangschikking ── */
+/** Reistijden (minuten) per persoon → kerncijfers, of null als iemand er niet komt. */
+export function fairness(times) {
+  if (!times?.length || times.some(t => t == null)) return null;
+  const max = Math.max(...times), min = Math.min(...times);
+  return { max, min, diff: max - min, total: times.reduce((s, t) => s + t, 0) };
+}
+
+const SIZE_BONUS = { city: 12, town: 6, station: 6, village: 1, custom: 0, route: 0 };
+
+/**
+ * Score voor een plaats om af te spreken: zo kort mogelijk voor wie het verst reist,
+ * zo gelijk mogelijk verdeeld, en liefst een stad met een centrum. Lager is beter.
+ */
+export function townPenalty(town) {
+  const f = fairness(town.times);
+  if (!f) return Infinity;
+  return f.max + 0.5 * f.diff - (SIZE_BONUS[town.kind] ?? 0);
+}
+
+export function rankTowns(towns, limit = 4) {
+  const ranked = towns.map(t => ({ ...t, penalty: townPenalty(t) }))
+    .filter(t => Number.isFinite(t.penalty))
+    .sort((a, b) => a.penalty - b.penalty);
+  const out = [];
+  for (const t of ranked) {
+    if (out.some(o => haversine(o, t) < 2500)) continue; // geen twee keuzes in dezelfde plaats
+    out.push(t);
+    if (out.length === limit) break;
+  }
+  return out;
+}
+
+/**
+ * Aanbevolen = kwaliteit min extra reistijd. Eén kwaliteitspunt weegt als
+ * vier minuten extra reistijd voor wie het verst reist.
+ */
+export function recommendScore(v, bestMax) {
+  if (!v.fair) return -Infinity;
+  return v.quality * 4 - (v.fair.max - bestMax) - 0.5 * v.fair.diff;
+}
+
 export function sortVenues(list, mode) {
-  const incomplete = v => v.timeA == null || v.timeB == null;
+  const incomplete = v => !v.fair;
   return list.slice().sort((a, b) => {
-    if (mode !== 'distance' && incomplete(a) !== incomplete(b)) return incomplete(a) ? 1 : -1;
-    if (mode === 'fair') return (a.diff - b.diff) || (a.total - b.total);
-    if (mode === 'fast') return (a.total - b.total) || (a.diff - b.diff);
-    return a.distToMid - b.distToMid;
+    if (incomplete(a) !== incomplete(b)) return incomplete(a) ? 1 : -1;
+    if (incomplete(a)) return a.distToMid - b.distToMid;
+    if (mode === 'fair') return (a.fair.diff - b.fair.diff) || (a.fair.max - b.fair.max);
+    if (mode === 'fast') return (a.fair.max - b.fair.max) || (a.fair.total - b.fair.total);
+    return (b.rec - a.rec) || (a.distToMid - b.distToMid);
   });
 }
 
+/* ── Agenda (.ics) ── */
+const icsEscape = s => String(s).replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\r?\n/g, '\\n');
+const icsDate = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+
+export function buildIcs({ title, location, start, minutes = 120, description = '', uid }) {
+  const end = new Date(start.getTime() + minutes * 60000);
+  return [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Meet in the Middle//NL', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    `UID:${uid || `${icsDate(start)}-${Math.random().toString(36).slice(2)}`}@meetinthemiddle`,
+    `DTSTAMP:${icsDate(new Date())}`,
+    `DTSTART:${icsDate(start)}`,
+    `DTEND:${icsDate(end)}`,
+    `SUMMARY:${icsEscape(title)}`,
+    `LOCATION:${icsEscape(location)}`,
+    `DESCRIPTION:${icsEscape(description)}`,
+    'END:VEVENT', 'END:VCALENDAR', ''
+  ].join('\r\n');
+}
+
 /* ── Deelbare zoekopdracht in de URL-hash ── */
+const fmtLoc = l => `${l.lat.toFixed(5)},${l.lon.toFixed(5)},${l.label}`;
+function parseLoc(v) {
+  if (!v) return null;
+  const [lat, lon, ...label] = v.split(',');
+  const la = Number(lat), lo = Number(lon);
+  if (!Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) return null;
+  return { lat: la, lon: lo, label: label.join(',').trim().slice(0, 120) || `${la.toFixed(4)}, ${lo.toFixed(4)}` };
+}
+
 export function encodeState(s) {
   const p = new URLSearchParams();
-  const loc = l => `${l.lat.toFixed(5)},${l.lon.toFixed(5)},${l.label}`;
-  if (s.a) p.set('a', loc(s.a));
-  if (s.b) p.set('b', loc(s.b));
+  s.persons.forEach(l => p.append('p', l ? fmtLoc(l) : ''));
   p.set('m', s.mode);
-  p.set('t', [...s.types].join(','));
+  p.set('o', s.occasion);
   if (s.filters.size) p.set('f', [...s.filters].join(','));
-  p.set('r', String(s.radius));
   if (s.when) p.set('w', s.when);
+  if (s.invite) p.set('inv', '1');
   return p.toString();
 }
 
 export function decodeState(hash) {
   const p = new URLSearchParams(hash.replace(/^#/, ''));
-  const loc = v => {
-    if (!v) return null;
-    const [lat, lon, ...label] = v.split(',');
-    const la = Number(lat), lo = Number(lon);
-    if (!Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) return null;
-    return { lat: la, lon: lo, label: label.join(',').slice(0, 120) || `${la.toFixed(4)}, ${lo.toFixed(4)}` };
-  };
-  const list = (v, allowed) => new Set((v || '').split(',').filter(x => x in allowed));
-  const radius = Number(p.get('r'));
+  let persons = p.getAll('p').slice(0, MAX_PERSONS).map(parseLoc);
+  if (!persons.length && (p.has('a') || p.has('b'))) persons = [parseLoc(p.get('a')), parseLoc(p.get('b'))]; // oude links
+  while (persons.length < 2) persons.push(null);
   const when = p.get('w');
   return {
-    a: loc(p.get('a')),
-    b: loc(p.get('b')),
+    persons,
     mode: p.get('m') in MODES ? p.get('m') : null,
-    types: list(p.get('t'), VENUE_TYPES),
-    filters: list(p.get('f'), EXTRA_FILTERS),
-    radius: RADIUS_STEPS.includes(radius) ? radius : null,
-    when: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(when || '') ? when : null
+    occasion: p.get('o') in OCCASIONS ? p.get('o') : null,
+    filters: p.has('f') ? new Set((p.get('f') || '').split(',').filter(x => x in EXTRA_FILTERS)) : null,
+    when: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(when || '') ? when : null,
+    invite: p.get('inv') === '1'
   };
 }

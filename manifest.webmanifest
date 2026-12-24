@@ -1,0 +1,12 @@
+{
+  "name": "Meet in the Middle",
+  "short_name": "Midden",
+  "description": "Afspreken halverwege, op basis van reistijd",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eef1ef",
+  "theme_color": "#12233f",
+  "lang": "nl",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
