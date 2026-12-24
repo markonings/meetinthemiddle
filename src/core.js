@@ -11,15 +11,34 @@ export const VENUE_TYPES = {
   hotel:      { label: 'Hotel',      amenity: 'hotel' } // in OSM: tourism=hotel, zie normalizeVenue
 };
 
-/** Gelegenheid in plaats van OSM-typen: één keuze, logische set plekken. */
+/** Wat: bepaalt de soort zaak en een logisch tijdstip. */
 export const OCCASIONS = {
-  coffee:   { label: 'Koffie',         types: ['cafe'],                     eet: /lunchroom|sandwich|bakery|coffee|koffie|pancake|tea/i },
-  food:     { label: 'Lunch of diner', types: ['restaurant', 'cafe'],       eet: /./ },
-  drinks:   { label: 'Borrel',         types: ['bar', 'pub', 'biergarten'], eet: /tapas|wine|wijn|beer|bier|grand caf|eetcaf|bistro/i },
-  kids:     { label: 'Met kinderen',   types: ['restaurant', 'cafe', 'biergarten', 'ice_cream'], eet: /./, kids: true },
-  icecream: { label: 'IJsje',          types: ['ice_cream'],                eet: /ice|ijs|gelato/i },
-  business: { label: 'Zakelijk',       types: ['hotel', 'conference'],       eet: /hotel|congres|conferen|vergader/i, business: true, title: 'Zakelijke plekken' }
+  coffee:    { label: 'Koffie',    types: ['cafe'],               eet: /lunchroom|sandwich|bakery|coffee|koffie|pancake|\btea/i, time: '10:30' },
+  lunch:     { label: 'Lunch',     types: ['cafe', 'restaurant'], eet: /./, time: '12:30' },
+  dinner:    { label: 'Diner',     types: ['restaurant'],         eet: /^(?!.*(lunchroom|sandwich|bakery|coffee|koffie|\btea|\bice|\bijs|gelato))/i, time: '18:30' },
+  cocktails: { label: 'Cocktails', types: ['bar', 'pub'],         eet: /cocktail|wine|wijn|tapas|\bbar\b/i, time: '20:30' }
 };
+
+/** Met wie: optioneel, stelt extra eisen aan de plek. */
+export const COMPANY = {
+  business: { label: 'Zakelijk' },
+  kids:     { label: 'Kidsproof' },
+  adults:   { label: 'Zonder kids' }
+};
+
+/** Keuzes uit oude deellinks. */
+const OLD_OCCASIONS = { food: ['dinner'], drinks: ['cocktails'], kids: ['lunch', 'kids'], icecream: ['coffee'] };
+
+/** Combineer wat en met wie tot één zoekopdracht. */
+export function composeOccasion(what, who = null) {
+  const o = OCCASIONS[what];
+  const title = who === 'business' ? `${what === 'dinner' ? 'Zakelijk' : 'Zakelijke'} ${o.label.toLowerCase()}`
+    : who === 'kids' ? `Kidsproof ${o.label.toLowerCase()}`
+    : who === 'adults' ? `${o.label} zonder kids` : o.label;
+  // Met kinderen overdag zijn een ijssalon en een biertuin ook goede plekken.
+  const types = who === 'kids' && ['coffee', 'lunch'].includes(what) ? [...o.types, 'biergarten', 'ice_cream'] : o.types;
+  return { ...o, what, types, title, business: who === 'business', kids: who === 'kids', adults: who === 'adults' };
+}
 
 /** Eet.nu-categorieën die we nooit voorstellen voor een afspraak. */
 export const EET_EXCLUDE = /snack|fast ?food|food vendor|kebab|shoarma|friet|frites|take ?away|afhaal|delivery|bezorg|hamburger restaurant|home dinner|catering/i;
@@ -266,6 +285,7 @@ export function normalizeVenue(el) {
     phone: t.phone || t['contact:phone'] || '',
     terrace: t.outdoor_seating === 'yes',
     hasTerraceInfo: t.outdoor_seating != null,
+    cocktails: yes(t.cocktails) || yes(t['drink:cocktail']) || /cocktail/i.test(`${t.name} ${t.bar || ''} ${cuisine}`),
     veg: yes(t['diet:vegetarian']) || yes(t['diet:vegan']),
     wheelchair: t.wheelchair || '',
     openingHours: t.opening_hours || '',
@@ -280,7 +300,7 @@ export function normalizeVenue(el) {
 }
 
 /* ── Eet.nu ── */
-const EET_KIND = c => (/ice|ijs|gelato/i.test(c) ? 'ice_cream' : /lunchroom|sandwich|coffee|bakery|tea/i.test(c) ? 'cafe' : 'restaurant');
+const EET_KIND = c => (/\bice|\bijs|gelato/i.test(c) ? 'ice_cream' : /lunchroom|sandwich|coffee|bakery|\btea/i.test(c) ? 'cafe' : 'restaurant');
 
 export function normalizeEetVenue(r) {
   const g = r.geolocation || {};
@@ -382,6 +402,8 @@ function osmQuality(v, density) {
   return Math.max(0, Math.round(s * 10) / 10);
 }
 
+const KIDS_FOCUS = ['Vermaak voor kinderen', 'Kindvriendelijk', 'Kinderhoek', 'Pannenkoeken'];
+
 /** Kindvriendelijke kenmerken van een zaak en de directe omgeving. */
 export function kidSignals(v, playgrounds = [], petZoos = [], eetKids = new Set(), eetFun = new Set()) {
   const out = [];
@@ -409,10 +431,12 @@ export function accessSignals(v, junctions = [], stations = []) {
 /** Hotels die zich op vergaderen richten; een duwtje, geen voorwaarde. */
 const MEETING_HOTELS = /van der valk|postillion|bilderberg|novotel|fletcher/i;
 
+const isMeetingPlace = v => ['hotel', 'conference_centre'].includes(v.kind);
+
 /** Geschiktheid voor een zakelijke afspraak, 0 tot 10. Bereikbaarheid hangt af van het vervoer. */
 export function businessScore(v, mode) {
   const has = x => v.access?.includes(x);
-  let s = 2;
+  let s = isMeetingPlace(v) ? 3 : 2;
   if (has('Snelweg vlakbij')) s += mode === 'car' ? 3 : 0;
   if (has('Station op loopafstand')) s += mode === 'transit' ? 3 : 1;
   if (has('Vergaderzalen')) s += 2;
@@ -425,8 +449,10 @@ export function businessScore(v, mode) {
   return Math.max(0, Math.min(10, Math.round(s * 10) / 10));
 }
 
-export function passesFilters(v, filters, moment, { kids = false, relaxRating = false, business = false } = {}) {
-  if (business) {
+export function passesFilters(v, filters, moment, { kids = false, relaxRating = false, business = false, adults = false } = {}) {
+  // "Zonder kids" staat nergens geregistreerd; we laten zaken weg die zich juist op kinderen richten.
+  if (adults && v.kids?.some(k => KIDS_FOCUS.includes(k))) return false;
+  if (business && isMeetingPlace(v)) {
     // Hotels zijn vaak een keten en staan zelden met een cijfer op Eet.nu: alleen echt slechte cijfers vallen af.
     if (filters.has('topRated') && (adjustedRating(v) ?? 100) < 65) return false;
     filters = new Set([...filters].filter(f => f !== 'topRated' && f !== 'noChains'));
@@ -529,6 +555,7 @@ export function encodeState(s) {
   s.persons.forEach(l => p.append('p', l ? fmtLoc(l) : ''));
   p.set('m', s.mode);
   p.set('o', s.occasion);
+  if (s.who) p.set('c', s.who);
   if (s.filters.size) p.set('f', [...s.filters].join(','));
   if (s.when) p.set('w', s.when);
   if (s.invite) p.set('inv', '1');
@@ -541,10 +568,12 @@ export function decodeState(hash) {
   if (!persons.length && (p.has('a') || p.has('b'))) persons = [parseLoc(p.get('a')), parseLoc(p.get('b'))]; // oude links
   while (persons.length < 2) persons.push(null);
   const when = p.get('w');
+  const [oldWhat, oldWho] = OLD_OCCASIONS[p.get('o')] || [];
   return {
     persons,
     mode: p.get('m') in MODES ? p.get('m') : null,
-    occasion: p.get('o') in OCCASIONS ? p.get('o') : null,
+    occasion: oldWhat || (p.get('o') in OCCASIONS ? p.get('o') : null),
+    who: oldWho || (p.get('c') in COMPANY ? p.get('c') : null),
     filters: p.has('f') ? new Set((p.get('f') || '').split(',').filter(x => x in EXTRA_FILTERS)) : null,
     when: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(when || '') ? when : null,
     invite: p.get('inv') === '1'

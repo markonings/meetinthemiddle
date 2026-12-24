@@ -155,8 +155,14 @@ body.has-results .seg button[aria-pressed=true] { background: var(--on); color: 
 .chips button:hover { border-radius: 20px; }
 .chips button[aria-pressed=true] { border-radius: 99px; background: #fff; color: var(--ink); }
 body.has-results .chips button[aria-pressed=true] { background: var(--on); color: var(--on-text); }
-#occasionGroup button { font-size: .95rem; }
-#occasionGroup .icon { width: 20px; height: 20px; }
+/* Wat en met wie: gelijke tegels met icoon */
+.tiles { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
+.tiles button { min-width: 0; min-height: 72px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 0 4px; border: 0; border-radius: 14px; background: var(--field); color: var(--field-text); font-size: .95rem; font-weight: 700; transition: border-radius .4s var(--spring), background .2s; }
+.tiles button:hover { border-radius: 24px; }
+.tiles button[aria-pressed=true] { border-radius: 36px; background: #fff; color: var(--ink); }
+.tiles button:disabled { opacity: .5; cursor: not-allowed; border-radius: 14px; }
+body.has-results .tiles button[aria-pressed=true] { background: var(--on); color: var(--on-text); }
+.lbl .opt { margin-left: 6px; font-size: .88rem; font-weight: 500; }
 #filterGroup button { min-height: 44px; padding: 0 14px; }
 
 .more summary { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 4px; cursor: pointer; list-style: none; font-size: 1.02rem; font-weight: 700; white-space: nowrap; }
@@ -308,5 +314,5 @@ body.has-results .foot { color: var(--text-2); }
 @keyframes draw { from { stroke-dashoffset: 1; } }
 @keyframes land { from { transform: scale(0); } }
 @keyframes toast { from { opacity: 0; transform: translate(-50%, 24px); } }
-@media (max-width: 350px) { .seg .icon, .item:not(.featured) .act-main .icon { display: none; } .featured .name { font-size: 1.6rem; } .featured .act .icon { display: none; } }
+@media (max-width: 350px) { .tiles button { font-size: .82rem; } .seg .icon, .item:not(.featured) .act-main .icon { display: none; } .featured .name { font-size: 1.6rem; } .featured .act .icon { display: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

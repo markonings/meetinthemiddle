@@ -125,14 +125,14 @@ test('buildIcs maakt een geldig agenda-item', () => {
 test('zoekopdracht in de URL heen en terug, ook oude links', () => {
   const s = {
     persons: [{ lat: 53.2194, lon: 6.5665, label: 'Groningen, Nederland' }, { lat: 50.8514, lon: 5.691, label: 'Maastricht' }, null],
-    mode: 'transit', occasion: 'kids', filters: new Set(['terrace']), when: '2026-12-27T19:00', invite: true
+    mode: 'transit', occasion: 'lunch', who: 'kids', filters: new Set(['terrace']), when: '2026-12-27T19:00', invite: true
   };
   const back = decodeState('#' + encodeState(s));
   assert.equal(back.persons.length, 3);
   assert.equal(back.persons[0].label, 'Groningen, Nederland');
   assert.equal(back.persons[2], null);
   assert.equal(back.mode, 'transit');
-  assert.equal(back.occasion, 'kids');
+  assert.equal(back.occasion, 'lunch'); assert.equal(back.who, 'kids');
   assert.deepEqual([...back.filters], ['terrace']);
   assert.equal(back.when, '2026-12-27T19:00');
   assert.equal(back.invite, true);
@@ -195,5 +195,36 @@ test('zakelijk: ketens en hotels zonder cijfer mogen, slecht beoordeeld niet', (
   assert.equal(ok({ rating: 50, reviews: 40 }), false);
   assert.equal(ok({ rating: 82, reviews: 40 }), true);
   assert.equal(passesFilters({ kind: 'hotel', chain: true }, filters, now), false); // andere gelegenheden: ongewijzigd
-  assert.equal(decodeState('o=business').occasion, 'business');
+  // Voor een restaurant (geen hotel) gelden de gewone wensen, ook zakelijk.
+  assert.equal(passesFilters({ kind: 'restaurant', chain: true }, filters, now, { business: true }), false);
+});
+
+test('wat en met wie: combineren, oude links, zonder kids', async () => {
+  const { composeOccasion, OCCASIONS, COMPANY } = await import('../src/core.js');
+  assert.deepEqual(Object.values(OCCASIONS).map(o => o.label), ['Koffie', 'Lunch', 'Diner', 'Cocktails']);
+  assert.deepEqual(Object.values(COMPANY).map(o => o.label), ['Zakelijk', 'Kidsproof', 'Zonder kids']);
+  assert.equal(composeOccasion('dinner').title, 'Diner');
+  assert.equal(composeOccasion('dinner', 'business').title, 'Zakelijk diner');
+  assert.equal(composeOccasion('lunch', 'business').title, 'Zakelijke lunch');
+  assert.ok(composeOccasion('coffee', 'kids').types.includes('ice_cream'));
+  // Oude deellinks blijven werken.
+  const old = o => { const s = decodeState(`o=${o}`); return [s.occasion, s.who]; };
+  assert.deepEqual(old('food'), ['dinner', null]);
+  assert.deepEqual(old('drinks'), ['cocktails', null]);
+  assert.deepEqual(old('kids'), ['lunch', 'kids']);
+  assert.deepEqual(old('icecream'), ['coffee', null]);
+  const adults = v => passesFilters(v, new Set(), new Date(), { adults: true });
+  assert.equal(adults({ kind: 'restaurant', kids: ['Kindvriendelijk'] }), false);
+  assert.equal(adults({ kind: 'restaurant', kids: ['Speeltuin vlakbij', 'Kinderstoel'] }), true);
+});
+
+test('Eet.nu-categorie: steakhouse is geen theehuis, rijsttafel geen ijs', async () => {
+  const { OCCASIONS } = await import('../src/core.js');
+  const kind = category => normalizeEetVenue({ id: 1, name: 'x', category, geolocation: { latitude: 52, longitude: 5 } }).kind;
+  assert.equal(kind('Steakhouse'), 'restaurant');
+  assert.equal(kind('Rijsttafel'), 'restaurant');
+  assert.equal(kind('Ice cream'), 'ice_cream');
+  assert.ok(OCCASIONS.dinner.eet.test('Steakhouse'));
+  assert.ok(!OCCASIONS.coffee.eet.test('Steakhouse'));
+  assert.ok(!OCCASIONS.dinner.eet.test('Lunchroom'));
 });
