@@ -158,3 +158,15 @@ test('dedupeVenues houdt de rijkste variant', () => {
   assert.equal(out.length, 2);
   assert.equal(out[0].website, 'https://x.nl');
 });
+
+test('arcPoints: begint en eindigt op de punten en buigt naar het noorden', async () => {
+  const { arcPoints } = await import('../src/core.js');
+  const west = { lat: 52, lon: 4 }, east = { lat: 52, lon: 7 };
+  for (const [a, b] of [[west, east], [east, west]]) {
+    const pts = arcPoints(a, b);
+    assert.deepEqual(pts[0], [a.lat, a.lon]);
+    assert.deepEqual(pts.at(-1), [b.lat, b.lon]);
+    assert.ok(pts[20][0] > 52);
+  }
+  assert.ok(arcPoints(west, west).flat().every(Number.isFinite));
+});

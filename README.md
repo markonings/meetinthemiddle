@@ -4,7 +4,7 @@ Webapp om af te spreken met mensen die ver weg wonen. Vul in waar iedereen vanda
 
 ## Wat het doet
 
-- **Plaatsen in het midden.** Eerst een ruw middelpunt: halverwege de reistijd (twee personen) of het zwaartepunt (groep). Daaromheen zoekt de app steden en dorpen, berekent ieders reistijd en kiest op kortste maximale reistijd, gelijke verdeling en grootte van de plaats. Bij OV telt ook de halte halverwege de reis mee. Je kunt een andere plaats kiezen of de gele ruit op de kaart verslepen.
+- **Plaatsen in het midden.** Eerst een ruw middelpunt: halverwege de reistijd (twee personen) of het zwaartepunt (groep). Daaromheen zoekt de app steden en dorpen, berekent ieders reistijd en kiest op kortste maximale reistijd, gelijke verdeling en grootte van de plaats. Bij OV telt ook de halte halverwege de reis mee. Je kunt een andere plaats kiezen of het midden op de kaart verslepen.
 - **Gelegenheid:** koffie, lunch of diner, borrel, met kinderen, ijsje.
 - **Kwaliteit:** cijfers van Eet.nu, gecorrigeerd voor het aantal reviews. De wens "Goed beoordeeld" (standaard aan) toont alleen zaken vanaf een 7,5. Snackbars en afhaal vallen weg, ketens staan standaard uit. Zaken zonder cijfer worden geschat op OSM-gegevens (lokale zaak, website, openingstijden, levendig centrum).
 - **Met kinderen:** kindvriendelijk of vermaak voor kinderen volgens Eet.nu, een kinderhoek, pannenkoeken, of een speeltuin of kinderboerderij vlakbij (OSM). Kroegen en bars vallen weg.
@@ -27,7 +27,7 @@ Zie [docs/review-2026-12.md](docs/review-2026-12.md) voor de review van techniek
 | Routes auto, fiets, lopen | [FOSSGIS OSRM](https://routing.openstreetmap.de) | Fair use |
 | Openbaar vervoer | [Transitous](https://transitous.org) | Fair use |
 
-Lettertype: Overpass (SIL Open Font License), zelf gehost in `fonts/`.
+Lettertype: de systeemletter (San Francisco op Apple-apparaten), met Inter (SIL Open Font License) als terugval in `fonts/`.
 
 ## Online
 
@@ -48,13 +48,13 @@ Open daarna http://localhost:8765.
 Tests voor de rekenlogica (middelpunt, plaatskeuze, kwaliteit, kindvriendelijk, openingstijden, samenvoegen met Eet.nu, agenda, deellink):
 
 ```bash
-node --test tests/
+node --test
 ```
 
 ## Structuur
 
 - `index.html`: opmaak van de pagina
-- `style.css`: stijl (mobiel eerst; vanaf 900 px een zijpaneel met de kaart ernaast)
+- `style.css`: stijl (mobiel eerst; vanaf 900 px een zwevend paneel boven de kaart; licht en donker volgen het systeem)
 - `src/core.js`: pure functies (middelpunt, plaatskeuze, kwaliteit, filters, openingstijden, agenda, URL-state)
 - `src/api.js`: alle netwerkverzoeken
 - `src/app.js`: kaart en interactie

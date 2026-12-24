@@ -36,11 +36,24 @@ export const MODES = {
   transit: { label: 'OV',    icon: '🚆', osrm: null,   gmaps: 'transit' }
 };
 
-export const PERSON_COLORS = ['#d1495b', '#0b4f9c', '#2e8b57', '#d98a00', '#6a4c93', '#00838f'];
+export const PERSON_COLORS = ['#e0483e', '#5e5ce6', '#1f8a4c', '#a86200', '#a63fb5', '#0a7f94'];
 export const MAX_PERSONS = 6;
 export const FAIR_THRESHOLD_MIN = 10;
 
 /* ── Geo ── */
+/** Punten [lat, lon] op een boog van a naar b die naar het noorden (of oosten) buigt. */
+export function arcPoints(a, b, bend = 0.18, n = 40) {
+  const k = Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180) || 1; // lengtegraden zijn korter dan breedtegraden
+  const dx = (b.lon - a.lon) * k, dy = b.lat - a.lat;
+  const side = dx > 0 || (dx === 0 && dy < 0) ? 1 : -1;
+  const cx = (a.lon + b.lon) / 2 - (side * dy * bend * 2) / k;
+  const cy = (a.lat + b.lat) / 2 + side * dx * bend * 2;
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const t = i / n, u = 1 - t;
+    return [u * u * a.lat + 2 * u * t * cy + t * t * b.lat, u * u * a.lon + 2 * u * t * cx + t * t * b.lon];
+  });
+}
+
 export function haversine(a, b) {
   const R = 6371000, rad = Math.PI / 180;
   const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;

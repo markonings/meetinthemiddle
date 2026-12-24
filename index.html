@@ -2,16 +2,17 @@
 <html lang="nl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; font-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org https://unpkg.com; connect-src 'self' https://api.eet.nu https://photon.komoot.io https://routing.openstreetmap.de https://api.transitous.org https://overpass-api.de https://overpass.private.coffee https://overpass.kumi.systems; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Meet in the Middle: afspreken halverwege</title>
   <meta name="description" content="Vind een plaats halverwege waar iedereen ongeveer even lang onderweg is, en de leukste plekken daar. Met auto, fiets of OV, ook met kinderen of met een groep.">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <meta name="theme-color" content="#12233f">
-  <link rel="preload" href="fonts/overpass.woff2" as="font" type="font/woff2" crossorigin>
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -19,18 +20,24 @@
 <div class="layout">
   <main class="side">
     <header class="brand">
-      <svg class="mark" viewBox="0 0 64 20" aria-hidden="true"><line x1="5" y1="10" x2="59" y2="10" stroke="currentColor" stroke-width="2"/><circle cx="5" cy="10" r="4.5" fill="#d1495b"/><circle cx="59" cy="10" r="4.5" fill="#0b4f9c"/><rect x="26" y="4" width="12" height="12" transform="rotate(45 32 10)" fill="#ffc629" stroke="#12233f" stroke-width="1.5"/></svg>
+      <img class="mark" src="icon.svg" alt="" width="30" height="30">
       <h1>Meet in the Middle</h1>
     </header>
 
+    <div id="tripBar" class="trip" hidden>
+      <div class="trip-t"><strong id="tripTitle"></strong><span id="tripSub"></span></div>
+      <button type="button" id="editBtn" class="pill" aria-expanded="false" aria-controls="searchForm">Wijzig</button>
+    </div>
+
     <form id="searchForm" class="panel" novalidate>
       <div id="intro" class="intro">
-        <p class="pitch">Ver uit elkaar? Vul in waar jullie vandaan komen. Wij vinden een plaats waar iedereen ongeveer even lang onderweg is, en de beste plekken daar.</p>
-        <button type="button" id="exampleBtn" class="text-btn">Bekijk een voorbeeld: Groningen en Rotterdam</button>
+        <h2 class="hero">Spreek af in&nbsp;het&nbsp;midden.</h2>
+        <p class="pitch">Een plaats waar iedereen ongeveer even lang onderweg is, met de beste plekken om te eten en drinken.</p>
+        <button type="button" id="exampleBtn" class="text-btn">Probeer Groningen en Rotterdam</button>
       </div>
       <p id="inviteBanner" class="banner" hidden></p>
 
-      <div id="persons"></div>
+      <div id="persons" class="card"></div>
       <div class="person-actions">
         <button type="button" id="addPerson" class="text-btn">Persoon toevoegen</button>
         <button type="button" id="inviteBtn" class="text-btn">Laat de ander zelf invullen</button>
@@ -46,7 +53,7 @@
         <div class="chips" id="occasionGroup"></div>
       </fieldset>
 
-      <details id="moreOpts" class="more">
+      <details id="moreOpts" class="more card">
         <summary><span>Wanneer en wensen</span> <span id="optSummary" class="opt-summary"></span></summary>
         <fieldset>
           <legend class="lbl">Wanneer</legend>
@@ -62,8 +69,8 @@
         </fieldset>
       </details>
 
-      <button type="submit" id="findBtn" class="primary">Zoek een plek in het midden</button>
       <p id="formError" class="error" role="alert" hidden></p>
+      <button type="submit" id="findBtn" class="primary">Zoek het midden</button>
     </form>
 
     <div id="status" class="status" role="status" aria-live="polite" hidden></div>
@@ -103,7 +110,7 @@
 
   <section class="map-col" aria-label="Kaart">
     <div id="map"></div>
-    <p class="map-hint" id="mapHint" hidden>Sleep de gele ruit om ergens anders te zoeken</p>
+    <p class="map-hint" id="mapHint" hidden>Versleep het midden om elders te zoeken</p>
   </section>
 </div>
 

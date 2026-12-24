@@ -2,7 +2,7 @@ import {
   VENUE_TYPES, OCCASIONS, EXTRA_FILTERS, MODES, PERSON_COLORS, MAX_PERSONS, FAIR_THRESHOLD_MIN,
   haversine, centroid, maxSpread, fmtDist, fmtMin, timeMidpoint, transitHub, decodePolyline,
   isOpenAt, qualityScore, kidSignals, passesFilters, fairness, rankTowns, recommendScore, sortVenues,
-  buildIcs, encodeState, decodeState, mergeSources, adjustedRating, fmtGrade, EET_EXCLUDE
+  buildIcs, encodeState, decodeState, mergeSources, arcPoints, adjustedRating, fmtGrade, EET_EXCLUDE
 } from './core.js';
 import { geocode, reverseGeocode, osrmRoute, osrmTable, transitPlan, fetchVenues, fetchTowns, fetchEetnu, pool } from './api.js';
 
@@ -37,8 +37,50 @@ const short = l => (l?.label || '').split(',')[0];
 const personName = i => short(state.persons[i]) || `Persoon ${LETTERS[i]}`;
 const occasion = () => OCCASIONS[state.occasion];
 
+/* ── Iconen: lijntekeningen op een raster van 24 ── */
+const ICONS = {
+  car: '<path d="M5 11l1.6-4.2A2 2 0 0 1 8.5 5.5h7a2 2 0 0 1 1.9 1.3L19 11M5 11h14a2 2 0 0 1 2 2v4H3v-4a2 2 0 0 1 2-2zM5 17v2M19 17v2M7 14h.01M17 14h.01"/>',
+  bike: '<circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5L9 9h6.5l3 7.5M9 9l3 7.5L15.5 9M12 16.5H5.5M8 6.5h2.5M15.5 9l-1-3H17"/>',
+  transit: '<rect x="5.5" y="3.5" width="13" height="13.5" rx="3"/><path d="M5.5 11h13M9 14h.01M15 14h.01M8.5 17L6.5 20.5M15.5 17l2 3.5M10 3.5h4"/>',
+  coffee: '<path d="M4 9h13v5.5a4.5 4.5 0 0 1-4.5 4.5h-4A4.5 4.5 0 0 1 4 14.5zM17 10.5h1.2a2.5 2.5 0 0 1 0 5H17M8 3v2.5M12.5 3v2.5"/>',
+  food: '<path d="M7 3v18M4 3v4.5a3 3 0 0 0 6 0V3M17 21v-7M17 14c-2 0-3-1.5-3-5 0-3.5 1.5-6 3-6z"/>',
+  drinks: '<path d="M7 3h10l-.6 6a4.42 4.42 0 0 1-8.8 0zM12 13v7M8.5 20.5h7M7.3 7h9.4"/>',
+  kids: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14a4 4 0 0 0 7 0M9 9.8h.01M15 9.8h.01M12 3.5c-1.5 1-1.2 3 .6 2.8"/>',
+  icecream: '<path d="M6.5 11a5.5 5.5 0 1 1 11 0M5.5 11h13M7.5 11L12 21.5 16.5 11"/>',
+  route: '<path d="M20.5 3.5L3.5 10.8l7 2.7 2.7 7z"/>',
+  web: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/>',
+  calendar: '<rect x="4" y="5.5" width="16" height="15" rx="3"/><path d="M4 10.5h16M8.5 3v4M15.5 3v4M12 13v4.5M9.8 15.2h4.4"/>',
+  share: '<path d="M12 14.5V3.5M8.5 6.5L12 3l3.5 3.5M8 10H6.5A1.5 1.5 0 0 0 5 11.5v7.5a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-7.5a1.5 1.5 0 0 0-1.5-1.5H16"/>'
+};
+function icon(name) {
+  const t = document.createElement('template');
+  t.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+  return t.content.firstChild;
+}
+
 /* ── Kaart ── */
-const map = L.map('map', { zoomControl: true }).setView([52.2, 5.3], 7);
+const desktop = window.matchMedia('(min-width: 900px)');
+const PANEL = 452; // breedte van het zwevende paneel plus marges, zie style.css
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const map = L.map('map', { zoomControl: false });
+L.control.zoom({ position: 'topright', zoomInTitle: 'Inzoomen', zoomOutTitle: 'Uitzoomen' }).addTo(map);
+/** Zet een punt in het midden van het zichtbare deel van de kaart (naast het paneel). */
+function focusMap(latlng, zoom) {
+  const p = map.project(latlng, zoom);
+  if (desktop.matches) p.x -= PANEL / 2;
+  map.setView(map.unproject(p, zoom), zoom);
+}
+function fitMap(points) {
+  if (!map.getSize().x) return; // op mobiel is de kaart verborgen tot de eerste zoekopdracht
+  map.fitBounds(points, desktop.matches
+    ? { paddingTopLeft: [PANEL + 60, 90], paddingBottomRight: [90, 90] }
+    : { paddingTopLeft: [40, 50], paddingBottomRight: [40, 60] });
+}
+focusMap([52.2, 5.3], 7);
+// Uitgezoomd liggen alle plekken op één hoop bovenop het midden; toon ze pas van dichtbij.
+const markZoom = () => map.getContainer().classList.toggle('far', map.getZoom() < 12);
+map.on('zoomend', markZoom);
+markZoom();
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19,
   attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
@@ -55,7 +97,7 @@ const venueMarkers = new Map();
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pin = (cls, html, size, style = '') => L.divIcon({
-  className: '',
+  className: `icon-${cls.split(' ')[0]}`,
   html: `<div class="pin ${cls}" style="width:${size}px;height:${size}px;${style}">${html}</div>`,
   iconSize: [size, size], iconAnchor: [size / 2, size / 2]
 });
@@ -66,15 +108,15 @@ function drawPeople({ fit = true } = {}) {
   state.persons.forEach((p, i) => {
     if (!p) return;
     pts.push([p.lat, p.lon]);
-    L.marker([p.lat, p.lon], { icon: pin('pin-person', LETTERS[i], 26, `background:${PERSON_COLORS[i]}`), title: personName(i), zIndexOffset: 500 })
+    L.marker([p.lat, p.lon], { icon: pin('pin-person', LETTERS[i], 30, `background:${PERSON_COLORS[i]}`), title: personName(i), zIndexOffset: 500 })
       .bindTooltip(p.label).addTo(layers.people);
   });
   if (!fit) return;
-  if (pts.length >= 2) map.fitBounds(pts, { padding: [50, 50] });
-  else if (pts.length === 1) map.setView(pts[0], 11);
+  if (pts.length >= 2) fitMap(pts);
+  else if (pts.length === 1) focusMap(pts[0], 11);
 }
 
-/** Andere kandidaat-plaatsen als blauwe plaatsnaamborden, klikbaar. */
+/** Andere kandidaat-plaatsen als klikbare labels. */
 function drawTowns() {
   layers.towns.clearLayers();
   state.towns.forEach(t => {
@@ -86,24 +128,35 @@ function drawTowns() {
   });
 }
 
+let hintTimer;
 function drawMid() {
   layers.mid.clearLayers();
   if (!state.town) return;
   const m = L.marker([state.town.lat, state.town.lon], {
-    icon: L.divIcon({ className: '', html: '<div class="pin-meet" aria-hidden="true"></div>', iconSize: [30, 30], iconAnchor: [15, 15] }),
+    icon: L.divIcon({ className: '', html: '<div class="pin-meet" aria-hidden="true"><svg viewBox="8 15 48 34"><g fill="#fff"><circle cx="25" cy="32" r="13" opacity=".45"/><circle cx="39" cy="32" r="13" opacity=".45"/><path d="M32 21.05A13 13 0 0 1 32 42.95A13 13 0 0 1 32 21.05Z"/></g></svg></div>', iconSize: [44, 44], iconAnchor: [22, 22] }),
     draggable: true, title: 'Ontmoetingspunt, sleep om ergens anders te zoeken', zIndexOffset: 50, keyboard: true
   });
-  m.bindTooltip(state.town.name, { permanent: true, direction: 'top', offset: [0, -14], className: 'meet-label' });
+  m.bindTooltip(state.town.name, { permanent: true, direction: 'top', offset: [0, -22], className: 'meet-label' });
   m.on('dragend', () => {
     const { lat, lng } = m.getLatLng();
     customPoint({ lat, lon: lng });
   });
   m.addTo(layers.mid);
   $('mapHint').hidden = false;
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => { $('mapHint').hidden = true; }, 7000);
 }
 
 function drawLine(coordsLatLon, color, dashed = false) {
   L.polyline(coordsLatLon, { color, weight: 4, opacity: .75, dashArray: dashed ? '4 7' : null }).addTo(layers.routes);
+}
+
+/** Een boog van ieders vertrekpunt naar het midden; de lijn groeit bij het tekenen. */
+function drawArcs(target) {
+  state.persons.forEach((p, i) => {
+    const line = L.polyline(arcPoints(p, target), { color: PERSON_COLORS[i], weight: 4, noClip: true, smoothFactor: 0, className: 'arc', interactive: false }).addTo(layers.routes);
+    line.getElement()?.setAttribute('pathLength', '1');
+  });
 }
 
 function drawItinerary(it, color) {
@@ -159,7 +212,7 @@ function renderPersons() {
     wrap.style.setProperty('--c', PERSON_COLORS[i]);
     // Bij een uitnodiging ben jij het lege veld; de afzender staat al ingevuld.
     const me = state.invite ? Math.max(0, state.persons.findIndex(x => !x)) : 0;
-    const lbl = el('label', 'lbl', i === me ? 'Jij vertrekt uit' : state.persons.length === 2 ? 'De ander vertrekt uit' : `Persoon ${LETTERS[i]} vertrekt uit`);
+    const lbl = el('label', 'cap', i === me ? 'Jij vertrekt uit' : state.persons.length === 2 ? 'De ander vertrekt uit' : `Persoon ${LETTERS[i]} vertrekt uit`);
     lbl.htmlFor = `addr${i}`;
 
     const row = el('div', 'addr');
@@ -167,7 +220,7 @@ function renderPersons() {
     letter.setAttribute('aria-hidden', 'true');
     const input = el('input');
     Object.assign(input, { id: `addr${i}`, type: 'text', autocomplete: 'off', value: p?.label || '' });
-    input.placeholder = i === 0 ? 'Plaats of adres' : 'Plaats of adres';
+    input.placeholder = 'Plaats of adres';
     input.setAttribute('role', 'combobox');
     input.setAttribute('aria-autocomplete', 'list');
     input.setAttribute('aria-expanded', 'false');
@@ -183,7 +236,9 @@ function renderPersons() {
     const list = el('ul', 'suggestions');
     list.id = `sug${i}`; list.setAttribute('role', 'listbox'); list.hidden = true;
 
-    row.append(letter, input, loc);
+    const field = el('div', 'field');
+    field.append(lbl, input);
+    row.append(letter, field, loc);
     if (state.persons.length > 2) {
       const rm = el('button', 'icon-btn rm', '×');
       rm.type = 'button'; rm.title = 'Verwijder';
@@ -192,7 +247,7 @@ function renderPersons() {
       row.append(rm);
     }
     row.append(list);
-    wrap.append(lbl, row);
+    wrap.append(row);
     setupAutocomplete(i, input, list);
     return wrap;
   }));
@@ -204,6 +259,7 @@ function setPerson(i, loc) {
   $(`addr${i}`)?.classList.toggle('ok', !!loc);
   formError('');
   drawPeople();
+  refreshTrip();
   if (loc) markStale();
 }
 
@@ -280,7 +336,9 @@ function locate(i) {
 /* ── Overige bediening ── */
 function toggleGroup(container, entries, isOn, onClick) {
   container.replaceChildren(...entries.map(([key, cfg]) => {
-    const btn = el('button', '', cfg.label);
+    const btn = el('button');
+    if (ICONS[key]) btn.append(icon(key));
+    btn.append(el('span', '', cfg.label));
     btn.type = 'button';
     btn.dataset.key = key;
     btn.setAttribute('aria-pressed', String(isOn(key)));
@@ -295,8 +353,35 @@ function refreshGroups() {
   set('#occasionGroup button', k => k === state.occasion);
   set('#filterGroup button', k => state.filters.has(k));
   set('#sortGroup button', k => k === state.sort);
+  // Positie van de schuivende knop in de schakelaars.
+  for (const [id, keys, cur] of [['modeGroup', Object.keys(MODES), state.mode], ['sortGroup', Object.keys(SORTS), state.sort]]) {
+    $(id).style.setProperty('--i', keys.indexOf(cur));
+  }
+  refreshTrip();
   const extras = [...state.filters].map(f => EXTRA_FILTERS[f].label.toLowerCase());
   $('optSummary').textContent = [fmtWhenShort(getWhen()), ...extras].join(', ');
+}
+
+/** Samenvatting van de zoekopdracht, zichtbaar zodra het formulier is ingeklapt. */
+function refreshTrip() {
+  $('tripTitle').textContent = state.persons.map((p, i) => short(p) || `Persoon ${LETTERS[i]}`).join(' en ').replace(/ en (?=.* en )/g, ', ');
+  $('tripSub').textContent = `${MODES[state.mode].label}, ${occasion().label.toLowerCase()}, ${fmtWhenShort(getWhen())}`;
+}
+
+function setEditing(on) {
+  const hadFocus = $('searchForm').contains(document.activeElement);
+  document.body.classList.toggle('collapsed', !on);
+  $('tripBar').hidden = !document.body.classList.contains('has-results');
+  $('editBtn').textContent = on ? 'Klaar' : 'Wijzig';
+  $('editBtn').setAttribute('aria-expanded', String(on));
+  refreshTrip();
+  if (!on && hadFocus) $('editBtn').focus({ preventScroll: true });
+}
+
+/** Mobiel: terug naar de kaart met het begin van de resultaten eronder. */
+function scrollToTop() {
+  if (!desktop.matches) window.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
+  else document.querySelector('.side').scrollTop = 0;
 }
 
 const SORTS = { recommended: { label: 'Aanbevolen' }, fair: { label: 'Eerlijkst' }, fast: { label: 'Snelst' } };
@@ -347,7 +432,7 @@ function markStale() {
   $('resList').replaceChildren();
   $('moreBtn').hidden = true;
   $('empty').hidden = false;
-  $('empty').textContent = 'Je hebt iets gewijzigd. Klik op “Zoek een plek in het midden” voor nieuwe resultaten.';
+  $('empty').textContent = 'Je hebt iets gewijzigd. Tik op “Zoek het midden” voor nieuwe resultaten.';
 }
 
 /** Opnieuw zoeken in de gekozen plaats (na een andere gelegenheid of wens). */
@@ -355,18 +440,27 @@ function research() {
   if (state.town && !state.busy) runBusy(() => loadVenues(state.town));
 }
 
+function errorText(err) {
+  // fetch meldt een weggevallen verbinding als (Engelse) TypeError.
+  if (err instanceof TypeError || /^(HTTP \d|Time-out)/.test(err.message)) return 'Een van de kaartdiensten reageert niet. Controleer je verbinding en probeer het opnieuw.';
+  return err.message || 'Er ging iets mis. Probeer het opnieuw.';
+}
+
 async function runBusy(fn) {
   if (state.busy) return;
+  let failed = false;
   setBusy(true);
   try { await fn(); }
-  catch (err) { console.error(err); setStatus(err.message || 'Er ging iets mis. Probeer het opnieuw.', { error: true }); }
+  catch (err) { console.error(err); setStatus(errorText(err), { error: true }); failed = true; }
   finally { setBusy(false); }
+  if (failed && $('results').hidden) setEditing(true); // niets gevonden: formulier weer open
+  if (failed) $('status').scrollIntoView({ block: 'nearest' });
 }
 
 function setBusy(b) {
   state.busy = b;
   $('findBtn').disabled = b;
-  $('findBtn').textContent = b ? 'Zoeken…' : 'Zoek een plek in het midden';
+  $('findBtn').textContent = b ? 'Zoeken…' : 'Zoek het midden';
 }
 
 /* ── Zoeken: stap 1, plaatsen in het midden ── */
@@ -386,11 +480,15 @@ async function onSubmit(e) {
   $('inviteBanner').hidden = true;
   saveHash();
   document.body.classList.add('has-results');
+  setEditing(false);
   map.invalidateSize();
+  drawPeople();
+  scrollToTop();
 
   await runBusy(async () => {
     clearSearch();
     const seed = await computeSeed();
+    drawArcs(seed);
     setStatus('Plaatsen in het midden zoeken…');
     const radius = Math.min(35000, Math.max(12000, maxSpread(state.persons) * 0.2));
     let towns = (await fetchTowns(seed, radius, { onRetry })).map(t => ({ ...t, dist: haversine(seed, t) }));
@@ -488,7 +586,8 @@ async function loadVenues(town, { fit = false } = {}) {
   drawMid();
   drawTowns();
   layers.routes.clearLayers();
-  town.itineraries?.forEach((it, i) => drawItinerary(it, PERSON_COLORS[i]));
+  if (town.itineraries?.some(Boolean)) town.itineraries.forEach((it, i) => drawItinerary(it, PERSON_COLORS[i]));
+  else drawArcs(town);
 
   const when = getWhen();
   const occ = occasion();
@@ -587,7 +686,8 @@ function renderTowns() {
     b.setAttribute('aria-pressed', String(t === state.town));
     b.append(el('b', '', t.name));
     const f = fairness(t.times);
-    b.append(el('small', '', k === 0 && t.kind !== 'custom' ? `Beste balans, max. ${fmtMin(f?.max)}` : `Max. ${fmtMin(f?.max)}, verschil ${fmtMin(f?.diff)}`));
+    const min = m => fmtMin(m).replace(/ /g, '\u00a0'); // tijden niet afbreken
+    b.append(el('small', '', k === 0 && t.kind !== 'custom' ? `Beste balans, max.\u00a0${min(f?.max)}` : `Max.\u00a0${min(f?.max)}, verschil\u00a0${min(f?.diff)}`));
     b.addEventListener('click', () => chooseTown(t));
     return b;
   }));
@@ -638,7 +738,7 @@ function renderVenues({ fit = false } = {}) {
   venueMarkers.clear();
   $('resList').replaceChildren(...visible.map((v, i) => renderItem(v, i, when)));
   visible.forEach((v, i) => {
-    const mk = L.marker([v.lat, v.lon], { icon: pin(`pin-v${i === 0 ? ' top' : ''}`, String(i + 1), i === 0 ? 28 : 24), title: v.name, zIndexOffset: i === 0 ? 400 : 100 - i })
+    const mk = L.marker([v.lat, v.lon], { icon: pin(`pin-v${i === 0 ? ' top' : ''}`, String(i + 1), i === 0 ? 34 : 28), title: v.name, zIndexOffset: i === 0 ? 400 : 100 - i })
       .on('click', () => selectVenue(v.id, { scroll: true }))
       .addTo(layers.venues);
     venueMarkers.set(v.id, { mk, index: i });
@@ -650,12 +750,12 @@ function renderVenues({ fit = false } = {}) {
     $('empty').hidden = false;
     $('empty').textContent = occasion().kids
       ? `Geen kindvriendelijke plekken gevonden in ${state.town.name}. Kies hierboven een andere plaats, of zet wensen uit.`
-      : `Geen plekken gevonden in ${state.town.name}. Kies hierboven een andere plaats, zet “Geen ketens” uit of sleep de gele ruit op de kaart.`;
+      : `Geen plekken gevonden in ${state.town.name}. Kies hierboven een andere plaats, zet “Geen ketens” uit of versleep het blauwe punt op de kaart.`;
   }
 
   if (fit) {
-    map.fitBounds([...state.persons.map(p => [p.lat, p.lon]), [state.town.lat, state.town.lon]], { padding: [40, 40] });
-    if (window.matchMedia('(max-width: 899px)').matches) $('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    fitMap([...state.persons.map(p => [p.lat, p.lon]), [state.town.lat, state.town.lon]]);
+    scrollToTop();
   }
 }
 
@@ -690,6 +790,12 @@ function tags(v, when) {
   if (v.wheelchair === 'yes') out.push(['', 'Rolstoeltoegankelijk']);
   if (v.chain) out.push(['', 'Keten']);
   return out;
+}
+
+function action(node, name, label) {
+  node.append(icon(name), el('span', '', label));
+  node.title = label;
+  return node;
 }
 
 function renderItem(v, i, when) {
@@ -732,7 +838,7 @@ function renderItem(v, i, when) {
   }
   const tagList = el('ul', 'tags');
   tags(v, when).slice(0, featured ? 8 : 3).forEach(([cls, txt]) => tagList.append(el('li', cls, txt)));
-  li.append(tagList);
+  if (tagList.children.length) li.append(tagList);
 
   if (featured) {
     const why = whyText(v);
@@ -740,12 +846,12 @@ function renderItem(v, i, when) {
   }
 
   const actions = el('div', 'actions');
-  actions.append(link('act', 'Route', gmapsUrl(v)));
-  if (v.website && /^https?:\/\//i.test(v.website)) actions.append(link('act', 'Website', v.website));
-  const cal = el('button', 'act', 'In agenda');
+  actions.append(action(link('act', '', gmapsUrl(v)), 'route', 'Route'));
+  if (v.website && /^https?:\/\//i.test(v.website)) actions.append(action(link('act', '', v.website), 'web', 'Website'));
+  const cal = action(el('button', 'act'), 'calendar', 'Agenda');
   cal.type = 'button';
   cal.addEventListener('click', e => { e.stopPropagation(); downloadIcs(v); });
-  const share = el('button', 'act act-main', 'Voorstellen');
+  const share = action(el('button', 'act act-main'), 'share', 'Voorstellen');
   share.type = 'button';
   share.addEventListener('click', e => { e.stopPropagation(); shareVenue(v); });
   actions.append(cal, share);
@@ -768,7 +874,7 @@ async function selectVenue(id, { scroll = false } = {}) {
   });
   const item = document.querySelector(`.item[data-id="${CSS.escape(id)}"]`);
   if (scroll && item) item.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  map.setView([v.lat, v.lon], Math.max(map.getZoom(), 14));
+  focusMap([v.lat, v.lon], Math.max(map.getZoom(), 14));
   const pop = el('div');
   pop.append(el('strong', '', v.name));
   if (v.address) pop.append(el('div', '', v.address));
@@ -895,6 +1001,7 @@ $('addPerson').addEventListener('click', () => {
   $(`addr${state.persons.length - 1}`).focus();
 });
 $('inviteBtn').addEventListener('click', invite);
+$('editBtn').addEventListener('click', () => setEditing(document.body.classList.contains('collapsed')));
 $('exampleBtn').addEventListener('click', () => {
   state.persons = [
     { lat: 53.2194, lon: 6.5665, label: 'Groningen' },
