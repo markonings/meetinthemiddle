@@ -882,12 +882,17 @@ async function selectVenue(id, { scroll = false } = {}) {
   });
   const item = document.querySelector(`.item[data-id="${CSS.escape(id)}"]`);
   if (scroll && item) item.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  map.setView([v.lat, v.lon], Math.max(map.getZoom(), 14));
+  // Mobiel: de plek iets onder het midden, zodat de ballon erboven past en naast de zoomknoppen blijft.
+  const zoom = Math.max(map.getZoom(), 14);
+  const spot = map.project([v.lat, v.lon], zoom);
+  if (!desktop.matches) spot.y -= 45;
+  map.setView(map.unproject(spot, zoom), zoom);
+  $('mapHint').hidden = true;
   const pop = el('div');
   pop.append(el('strong', '', v.name));
   if (v.address) pop.append(el('div', '', v.address));
   pop.append(el('div', '', (v.times || []).map((t, k) => `${personName(k)} ${fmtMin(t)}`).join(', ')));
-  venueMarkers.get(id)?.mk.bindPopup(pop, { autoPan: false }).openPopup();
+  venueMarkers.get(id)?.mk.bindPopup(pop, { autoPan: false, offset: [0, -18], ...(desktop.matches ? {} : { maxWidth: map.getSize().x - 180, maxHeight: map.getSize().y / 2 - 35 }) }).openPopup();
 
   // Auto/fiets: laat ieders route naar deze plek zien.
   if (state.mode !== 'transit') {

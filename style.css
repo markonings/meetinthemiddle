@@ -289,7 +289,9 @@ body.has-results .foot { color: var(--text-2); }
 .town-sign { display: inline-block; padding: 5px 11px; border: 2px solid var(--blue); border-radius: 9px; background: #fff; color: var(--ink); font-size: 13px; font-weight: 700; white-space: nowrap; }
 .leaflet-popup-content { margin: 14px 18px; font-size: .92rem; line-height: 1.4; }
 .map-col .leaflet-popup-content-wrapper, .map-col .leaflet-popup-tip { background: var(--block); color: var(--text); box-shadow: none; }
-.map-col .leaflet-popup-content-wrapper { border-radius: 22px; }
+.map-col .leaflet-popup-content-wrapper { border-radius: 22px; border: 2px solid var(--blue); }
+.map-col .leaflet-popup-tip { background: var(--blue); }
+.map-col .leaflet-popup-scrolled { border: 0; }
 @media (prefers-color-scheme: dark) {
   .leaflet-tile-pane { filter: invert(1) grayscale(1) contrast(.8) brightness(.8) sepia(.6) hue-rotate(195deg) saturate(2.2); }
   .map-col .leaflet-bar a, .pin-v:not(.top, .active) { background: #fff; color: var(--ink); }
