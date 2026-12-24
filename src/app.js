@@ -52,6 +52,9 @@ const ICONS = {
   bike: '<circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5L9 9h6.5l3 7.5M9 9l3 7.5L15.5 9M12 16.5H5.5M8 6.5h2.5M15.5 9l-1-3H17"/>',
   transit: '<rect x="5.5" y="3.5" width="13" height="13.5" rx="3"/><path d="M5.5 11h13M9 14h.01M15 14h.01M8.5 17L6.5 20.5M15.5 17l2 3.5M10 3.5h4"/>',
   coffee: '<path d="M4 9h13v5.5a4.5 4.5 0 0 1-4.5 4.5h-4A4.5 4.5 0 0 1 4 14.5zM17 10.5h1.2a2.5 2.5 0 0 1 0 5H17M8 3v2.5M12.5 3v2.5"/>',
+  breakfast: '<path d="M12 3.5v3M4.8 7.3l2 2M19.2 7.3l-2 2M2.5 15.5h3M18.5 15.5h3M7.5 15.5a4.5 4.5 0 0 1 9 0M3.5 19.5h17"/>',
+  terrace: '<path d="M3 10.5a9 7 0 0 1 18 0zM12 3.5v17M7.5 20.5h9"/>',
+  drinks: '<path d="M5.5 8.5h10v10a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2zM15.5 11h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-2M9 12v5M12 12v5M5.5 8.5a2.5 2.5 0 0 1 2.2-3.7 3.3 3.3 0 0 1 6 0 2.5 2.5 0 0 1 1.8 3.7"/>',
   lunch: '<path d="M4 11.5a8 6.5 0 0 1 16 0zM3.5 14.8c1.5 0 1.5-1 2.8-1s1.4 1 2.8 1 1.5-1 2.9-1 1.4 1 2.9 1 1.4-1 2.8-1 1.3 1 2.8 1M4.5 17.5h15a2.5 2.5 0 0 1-2.5 2.5H7a2.5 2.5 0 0 1-2.5-2.5z"/>',
   dinner: '<path d="M7 3v18M4 3v4.5a3 3 0 0 0 6 0V3M17 21v-7M17 14c-2 0-3-1.5-3-5 0-3.5 1.5-6 3-6z"/>',
   cocktails: '<path d="M4 5h16l-8 8.5zM12 13.5V20M8.5 20.5h7M7 8h10M15.5 5L18 2.5"/>',
@@ -361,7 +364,10 @@ function refreshGroups() {
   set('#filterGroup button', k => state.filters.has(k));
   set('#sortGroup button', k => k === state.sort);
   refreshTrip();
-  const extras = [...state.filters].map(f => EXTRA_FILTERS[f].label.toLowerCase());
+  // Bij "Terras" is een terras al vereist; de wens is dan dubbelop.
+  const terraceBtn = document.querySelector('#filterGroup [data-key=terrace]');
+  if (terraceBtn) terraceBtn.hidden = state.occasion === 'terrace';
+  const extras = [...state.filters].filter(f => f !== 'terrace' || state.occasion !== 'terrace').map(f => EXTRA_FILTERS[f].label.toLowerCase());
   $('optSummary').textContent = [fmtWhenShort(getWhen()), ...extras].join(', ');
 }
 
@@ -614,7 +620,7 @@ async function loadVenues(town, { fit = false } = {}) {
   const when = getWhen();
   const occ = occasion();
   const radii = searchRadii();
-  const rules = { kids: occ.kids, business: occ.business, adults: occ.adults };
+  const rules = { kids: occ.kids, business: occ.business, adults: occ.adults, what: occ.what };
   let radius = radii[0], list = [], all = [];
   state.relaxed = false;
   for (radius of radii) {
@@ -664,7 +670,7 @@ async function gatherVenues(town, radius, occ) {
     fetchEetnu(town, radius),
     tag(occ.kids || occ.adults, 'child-friendly'),
     tag(occ.kids || occ.adults, 'child-entertainment'),
-    tag(state.filters.has('terrace'), 'terrace'),
+    tag(state.filters.has('terrace') || occ.what === 'terrace', 'terrace'),
     tag(state.filters.has('veg'), 'vegetarian')
   ]);
   const ids = list => new Set(list.map(v => v.eetId));
@@ -672,7 +678,7 @@ async function gatherVenues(town, radius, occ) {
   const seen = new Set();
   const kidsByDay = occ.kids && occ.what !== 'dinner';
   const hotelName = v => /\bhotel\b|van der valk|congres|conferen|vergader/i.test(v.name);
-  const eet = [...eetAll, ...(occ.kids ? [...eetKids, ...eetFun] : [])]
+  const eet = [...eetAll, ...(occ.kids ? [...eetKids, ...eetFun] : []), ...(occ.what === 'terrace' ? eetTerrace : [])]
     .filter(v => !seen.has(v.eetId) && seen.add(v.eetId))
     .filter(v => !EET_EXCLUDE.test(v.category) && (occ.eet.test(v.category) || (kidsByDay && kidIds.has(v.eetId)) || (occ.business && hotelName(v))));
   const venues = mergeSources(osm.venues, eet)
@@ -687,7 +693,7 @@ async function gatherVenues(town, radius, occ) {
     out.access = occ.business ? accessSignals(out, osm.junctions, osm.stations) : [];
     if (occ.business && out.kind !== 'conference_centre' && (out.hotel || hotelName(out))) out.kind = 'hotel';
     out.quality = occ.business ? businessScore(out, state.mode) : qualityScore(out, density);
-    if (occ.what === 'cocktails' && out.cocktails) out.quality += 2;
+    if ((occ.what === 'cocktails' && out.cocktails) || (occ.what === 'breakfast' && out.breakfast)) out.quality += 2;
     return out;
   });
 }
@@ -770,6 +776,7 @@ function renderBalance() {
   if (state.usedRadius > searchRadii()[0]) notes.push(`zoekgebied vergroot tot ${fmtDist(state.usedRadius)}`);
   if (state.relaxed) notes.push('weinig goed beoordeelde plekken, dus ook plekken zonder beoordeling');
   if (state.osmDown) notes.push(`OpenStreetMap is even onbereikbaar, dus ${occasion().business ? 'de meeste hotels' : 'bars en speeltuinen'} ontbreken nu`);
+  if (state.occasion === 'breakfast') notes.push('vraag na of ze ontbijt serveren, dat is zelden vastgelegd');
   if (occasion().adults) notes.push('zaken die zich op kinderen richten zijn weggelaten, maar kinderen kunnen er wel komen');
   if (occasion().business) notes.push('vraag de locatie zelf of er een vergaderruimte vrij is');
   box.append(el('p', 'bal-foot', notes.join(', ')));
@@ -840,6 +847,7 @@ function tags(v, when) {
   const o = openState(v, when);
   if (o.cls !== 't-unknown') out.push([o.cls, o.txt]); // 'onbekend' bij elke zaak is ruis
   if (v.cocktails) out.push(['', 'Cocktails']);
+  if (v.breakfast) out.push(['', 'Ontbijt']);
   if (occasion().kids) v.kids.forEach(k => out.push(['t-kids', k]));
   v.access.forEach(a => out.push(['', a]));
   if (v.terrace) out.push(['', 'Terras']);

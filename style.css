@@ -157,6 +157,10 @@ body.has-results .seg button[aria-pressed=true] { background: var(--on); color: 
 body.has-results .chips button[aria-pressed=true] { background: var(--on); color: var(--on-text); }
 /* Wat en met wie: gelijke tegels met icoon */
 .tiles { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
+/* Zeven keuzes: vier boven, drie bredere eronder */
+#occasionGroup { grid-auto-flow: row; grid-template-columns: repeat(12, 1fr); }
+#occasionGroup button { grid-column: span 3; }
+#occasionGroup button:nth-child(n+5) { grid-column: span 4; }
 .tiles button { min-width: 0; min-height: 72px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 0 4px; border: 0; border-radius: 14px; background: var(--field); color: var(--field-text); font-size: .95rem; font-weight: 700; transition: border-radius .4s var(--spring), background .2s; }
 .tiles button:hover { border-radius: 24px; }
 .tiles button[aria-pressed=true] { border-radius: 36px; background: #fff; color: var(--ink); }

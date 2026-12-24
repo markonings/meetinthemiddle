@@ -5,7 +5,7 @@ Webapp om af te spreken met mensen die ver weg wonen. Vul in waar iedereen vanda
 ## Wat het doet
 
 - **Plaatsen in het midden.** Eerst een ruw middelpunt: halverwege de reistijd (twee personen) of het zwaartepunt (groep). Daaromheen zoekt de app steden en dorpen, berekent ieders reistijd en kiest op kortste maximale reistijd, gelijke verdeling en grootte van de plaats. Bij OV telt ook de halte halverwege de reis mee. Je kunt een andere plaats kiezen of het midden op de kaart verslepen.
-- **Wat:** koffie, lunch, diner of cocktails, elk met een passend standaardtijdstip.
+- **Wat:** ontbijt, koffie, lunch, terras, borrel, diner of cocktails, elk met een passend standaardtijdstip.
 - **Met wie (optioneel):** zakelijk, kidsproof of zonder kids. Zonder kids laat zaken weg die zich op kinderen richten; een garantie is het niet.
 - **Zakelijk:** hotels en congrescentra, en horeca dichter bij het centrum, binnen 5 tot 10 km van de plaats (met OV: op loopafstand), met voorrang voor een snelwegafrit (auto) of station (OV) vlakbij. Hotelketens zoals Van der Valk tellen gewoon mee. Of er een vergaderruimte vrij is, weet de app niet.
 - **Kwaliteit:** cijfers van Eet.nu, gecorrigeerd voor het aantal reviews. De wens "Goed beoordeeld" (standaard aan) toont alleen zaken vanaf een 7,5. Snackbars en afhaal vallen weg, ketens staan standaard uit. Zaken zonder cijfer worden geschat op OSM-gegevens (lokale zaak, website, openingstijden, levendig centrum).

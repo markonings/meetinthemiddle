@@ -13,8 +13,11 @@ export const VENUE_TYPES = {
 
 /** Wat: bepaalt de soort zaak en een logisch tijdstip. */
 export const OCCASIONS = {
+  breakfast: { label: 'Ontbijt',   types: ['cafe'],               eet: /lunchroom|sandwich|bakery|coffee|koffie|breakfast|ontbijt|brunch/i, time: '09:00' },
   coffee:    { label: 'Koffie',    types: ['cafe'],               eet: /lunchroom|sandwich|bakery|coffee|koffie|pancake|\btea/i, time: '10:30' },
   lunch:     { label: 'Lunch',     types: ['cafe', 'restaurant'], eet: /./, time: '12:30' },
+  terrace:   { label: 'Terras',    types: ['cafe', 'restaurant', 'bar', 'pub', 'biergarten'], eet: /./, time: '15:00' },
+  drinks:    { label: 'Borrel',    types: ['bar', 'pub', 'biergarten'], eet: /tapas|wine|wijn|beer|bier|grand caf|eetcaf|bistro/i, time: '17:00' },
   dinner:    { label: 'Diner',     types: ['restaurant'],         eet: /^(?!.*(lunchroom|sandwich|bakery|coffee|koffie|\btea|\bice|\bijs|gelato))/i, time: '18:30' },
   cocktails: { label: 'Cocktails', types: ['bar', 'pub'],         eet: /cocktail|wine|wijn|tapas|\bbar\b/i, time: '20:30' }
 };
@@ -27,16 +30,17 @@ export const COMPANY = {
 };
 
 /** Keuzes uit oude deellinks. */
-const OLD_OCCASIONS = { food: ['dinner'], drinks: ['cocktails'], kids: ['lunch', 'kids'], icecream: ['coffee'] };
+const OLD_OCCASIONS = { food: ['dinner'], kids: ['lunch', 'kids'], icecream: ['coffee'] };
 
 /** Combineer wat en met wie tot één zoekopdracht. */
 export function composeOccasion(what, who = null) {
   const o = OCCASIONS[what];
-  const title = who === 'business' ? `${what === 'dinner' ? 'Zakelijk' : 'Zakelijke'} ${o.label.toLowerCase()}`
+  const title = who === 'business' ? `${['breakfast', 'dinner', 'terrace'].includes(what) ? 'Zakelijk' : 'Zakelijke'} ${o.label.toLowerCase()}`
     : who === 'kids' ? `Kidsproof ${o.label.toLowerCase()}`
     : who === 'adults' ? `${o.label} zonder kids` : o.label;
   // Met kinderen overdag zijn een ijssalon en een biertuin ook goede plekken.
-  const types = who === 'kids' && ['coffee', 'lunch'].includes(what) ? [...o.types, 'biergarten', 'ice_cream'] : o.types;
+  const extra = who !== 'kids' ? [] : ['coffee', 'lunch'].includes(what) ? ['biergarten', 'ice_cream'] : what === 'drinks' ? ['cafe', 'restaurant'] : [];
+  const types = [...o.types, ...extra];
   return { ...o, what, types, title, business: who === 'business', kids: who === 'kids', adults: who === 'adults' };
 }
 
@@ -283,9 +287,10 @@ export function normalizeVenue(el) {
     address: [street, t['addr:city']].filter(Boolean).join(', '),
     website: t.website || t['contact:website'] || '',
     phone: t.phone || t['contact:phone'] || '',
-    terrace: t.outdoor_seating === 'yes',
+    terrace: t.amenity === 'biergarten' || !['', 'no'].includes(t.outdoor_seating || ''),
     hasTerraceInfo: t.outdoor_seating != null,
     cocktails: yes(t.cocktails) || yes(t['drink:cocktail']) || /cocktail/i.test(`${t.name} ${t.bar || ''} ${cuisine}`),
+    breakfast: yes(t.breakfast) || /breakfast|ontbijt|brunch/i.test(`${t.name} ${cuisine}`),
     veg: yes(t['diet:vegetarian']) || yes(t['diet:vegan']),
     wheelchair: t.wheelchair || '',
     openingHours: t.opening_hours || '',
@@ -449,7 +454,10 @@ export function businessScore(v, mode) {
   return Math.max(0, Math.min(10, Math.round(s * 10) / 10));
 }
 
-export function passesFilters(v, filters, moment, { kids = false, relaxRating = false, business = false, adults = false } = {}) {
+export function passesFilters(v, filters, moment, { kids = false, relaxRating = false, business = false, adults = false, what = null } = {}) {
+  if (what === 'terrace' && !v.terrace) return false;
+  // Veel cafés gaan pas om tien uur open: bij ontbijt vallen zaken af die dan zeker dicht zijn.
+  if (what === 'breakfast' && isOpenAt(v.openingHours, moment) === false) return false;
   // "Zonder kids" staat nergens geregistreerd; we laten zaken weg die zich juist op kinderen richten.
   if (adults && v.kids?.some(k => KIDS_FOCUS.includes(k))) return false;
   if (business && isMeetingPlace(v)) {

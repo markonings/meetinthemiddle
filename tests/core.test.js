@@ -201,7 +201,7 @@ test('zakelijk: ketens en hotels zonder cijfer mogen, slecht beoordeeld niet', (
 
 test('wat en met wie: combineren, oude links, zonder kids', async () => {
   const { composeOccasion, OCCASIONS, COMPANY } = await import('../src/core.js');
-  assert.deepEqual(Object.values(OCCASIONS).map(o => o.label), ['Koffie', 'Lunch', 'Diner', 'Cocktails']);
+  assert.deepEqual(Object.values(OCCASIONS).map(o => o.label), ['Ontbijt', 'Koffie', 'Lunch', 'Terras', 'Borrel', 'Diner', 'Cocktails']);
   assert.deepEqual(Object.values(COMPANY).map(o => o.label), ['Zakelijk', 'Kidsproof', 'Zonder kids']);
   assert.equal(composeOccasion('dinner').title, 'Diner');
   assert.equal(composeOccasion('dinner', 'business').title, 'Zakelijk diner');
@@ -210,7 +210,7 @@ test('wat en met wie: combineren, oude links, zonder kids', async () => {
   // Oude deellinks blijven werken.
   const old = o => { const s = decodeState(`o=${o}`); return [s.occasion, s.who]; };
   assert.deepEqual(old('food'), ['dinner', null]);
-  assert.deepEqual(old('drinks'), ['cocktails', null]);
+  assert.deepEqual(old('drinks'), ['drinks', null]);
   assert.deepEqual(old('kids'), ['lunch', 'kids']);
   assert.deepEqual(old('icecream'), ['coffee', null]);
   const adults = v => passesFilters(v, new Set(), new Date(), { adults: true });
@@ -227,4 +227,22 @@ test('Eet.nu-categorie: steakhouse is geen theehuis, rijsttafel geen ijs', async
   assert.ok(OCCASIONS.dinner.eet.test('Steakhouse'));
   assert.ok(!OCCASIONS.coffee.eet.test('Steakhouse'));
   assert.ok(!OCCASIONS.dinner.eet.test('Lunchroom'));
+});
+
+test('ontbijt, terras en borrel', async () => {
+  const { composeOccasion, normalizeVenue } = await import('../src/core.js');
+  const nine = new Date(2026, 11, 26, 9, 0); // zaterdag
+  const pass = (what, tags) => passesFilters(normalizeVenue({ type: 'node', id: 1, lat: 52, lon: 5, tags: { name: 'x', amenity: 'cafe', ...tags } }), new Set(), nine, { what });
+  assert.equal(pass('breakfast', { opening_hours: 'Mo-Su 10:00-18:00' }), false);
+  assert.equal(pass('breakfast', { opening_hours: 'Mo-Su 08:00-18:00' }), true);
+  assert.equal(pass('breakfast', {}), true);
+  assert.equal(pass('coffee', { opening_hours: 'Mo-Su 10:00-18:00' }), true);
+  assert.equal(pass('terrace', {}), false);
+  assert.equal(pass('terrace', { outdoor_seating: 'no' }), false);
+  assert.equal(pass('terrace', { outdoor_seating: 'garden' }), true);
+  assert.equal(pass('terrace', { amenity: 'biergarten' }), true);
+  assert.ok(composeOccasion('drinks').types.includes('pub'));
+  assert.ok(composeOccasion('drinks', 'kids').types.includes('cafe'));
+  assert.equal(composeOccasion('drinks', 'business').title, 'Zakelijke borrel');
+  assert.equal(composeOccasion('breakfast', 'business').title, 'Zakelijk ontbijt');
 });
