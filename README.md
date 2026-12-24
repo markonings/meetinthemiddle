@@ -24,6 +24,12 @@ Webapp om af te spreken met iemand die ver weg woont. Je vult twee adressen in e
 
 Beperkingen: er zijn geen Google-sterren. Openingstijden en kenmerken zoals terras zijn zo compleet als OpenStreetMap is. De publieke Overpass-servers zijn soms kort overbelast; de app probeert dan opnieuw. De openingstijdenparser kent de gangbare notaties; seizoenen en zonsondergang tonen als "onbekend".
 
+## Online
+
+Live op **https://marcogamers.nl/meetinthemiddle/**, via GitHub Pages van deze repo (`main`, map `/`). Elke push naar `main` staat binnen een minuut online. Het eigen domein komt van `markonings.github.io`; deze repo heeft daarom geen eigen `CNAME`.
+
+Deze repo is de bron. Het eerdere werk staat in de privé-repo `spotmeisterfun/meetinthemiddle`; die geschiedenis bevat een oude Google-sleutel en is daarom niet meegenomen.
+
 ## Draaien
 
 Het is een statische site zonder build-stap. Draai hem via een lokale webserver (ES-modules werken niet via `file://`):
