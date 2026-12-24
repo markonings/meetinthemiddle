@@ -1,3 +1,4 @@
-Inter (variabel), SIL Open Font License 1.1.
-Copyright 2016 The Inter Project Authors
-Bron: @fontsource-variable/inter 5.3.2, https://github.com/rsms/inter
+Beide lettertypen vallen onder de SIL Open Font License 1.1.
+Anybody (variabel: breedte en gewicht). Copyright 2020 The Anybody Project Authors, https://github.com/Etcetera-Type-Co/Anybody
+Hanken Grotesk (variabel: gewicht). Copyright 2021 The Hanken Grotesk Project Authors, https://github.com/marcologous/hanken-grotesk
+Bron: @fontsource-variable/anybody 5.3.1 en @fontsource-variable/hanken-grotesk 5.3.1

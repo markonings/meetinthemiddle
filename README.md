@@ -27,7 +27,7 @@ Zie [docs/review-2026-12.md](docs/review-2026-12.md) voor de review van techniek
 | Routes auto, fiets, lopen | [FOSSGIS OSRM](https://routing.openstreetmap.de) | Fair use |
 | Openbaar vervoer | [Transitous](https://transitous.org) | Fair use |
 
-Lettertype: de systeemletter (San Francisco op Apple-apparaten), met Inter (SIL Open Font License) als terugval in `fonts/`.
+Lettertypen: Anybody en Hanken Grotesk (SIL Open Font License), zelf gehost in `fonts/`.
 
 ## Online
 
@@ -54,7 +54,7 @@ node --test
 ## Structuur
 
 - `index.html`: opmaak van de pagina
-- `style.css`: stijl (mobiel eerst; vanaf 900 px een zwevend paneel boven de kaart; licht en donker volgen het systeem)
+- `style.css`: stijl (mobiel eerst; vanaf 900 px een vast paneel met de kaart ernaast; licht en donker volgen het systeem)
 - `src/core.js`: pure functies (middelpunt, plaatskeuze, kwaliteit, filters, openingstijden, agenda, URL-state)
 - `src/api.js`: alle netwerkverzoeken
 - `src/app.js`: kaart en interactie

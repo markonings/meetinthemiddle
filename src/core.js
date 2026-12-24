@@ -36,7 +36,7 @@ export const MODES = {
   transit: { label: 'OV',    icon: '🚆', osrm: null,   gmaps: 'transit' }
 };
 
-export const PERSON_COLORS = ['#e0483e', '#5e5ce6', '#1f8a4c', '#a86200', '#a63fb5', '#0a7f94'];
+export const PERSON_COLORS = ['#d63a0f', '#b5179e', '#0a7a50', '#8f5600', '#6a35d9', '#00738a'];
 export const MAX_PERSONS = 6;
 export const FAIR_THRESHOLD_MIN = 10;
 

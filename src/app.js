@@ -60,23 +60,16 @@ function icon(name) {
 
 /* ── Kaart ── */
 const desktop = window.matchMedia('(min-width: 900px)');
-const PANEL = 452; // breedte van het zwevende paneel plus marges, zie style.css
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const map = L.map('map', { zoomControl: false });
 L.control.zoom({ position: 'topright', zoomInTitle: 'Inzoomen', zoomOutTitle: 'Uitzoomen' }).addTo(map);
-/** Zet een punt in het midden van het zichtbare deel van de kaart (naast het paneel). */
-function focusMap(latlng, zoom) {
-  const p = map.project(latlng, zoom);
-  if (desktop.matches) p.x -= PANEL / 2;
-  map.setView(map.unproject(p, zoom), zoom);
-}
 function fitMap(points) {
   if (!map.getSize().x) return; // op mobiel is de kaart verborgen tot de eerste zoekopdracht
   map.fitBounds(points, desktop.matches
-    ? { paddingTopLeft: [PANEL + 60, 90], paddingBottomRight: [90, 90] }
-    : { paddingTopLeft: [40, 50], paddingBottomRight: [40, 60] });
+    ? { padding: [90, 90] }
+    : { paddingTopLeft: [40, 60], paddingBottomRight: [40, 60] });
 }
-focusMap([52.2, 5.3], 7);
+map.setView([52.2, 5.3], 7);
 // Uitgezoomd liggen alle plekken op één hoop bovenop het midden; toon ze pas van dichtbij.
 const markZoom = () => map.getContainer().classList.toggle('far', map.getZoom() < 12);
 map.on('zoomend', markZoom);
@@ -113,7 +106,7 @@ function drawPeople({ fit = true } = {}) {
   });
   if (!fit) return;
   if (pts.length >= 2) fitMap(pts);
-  else if (pts.length === 1) focusMap(pts[0], 11);
+  else if (pts.length === 1) map.setView(pts[0], 11);
 }
 
 /** Andere kandidaat-plaatsen als klikbare labels. */
@@ -133,7 +126,7 @@ function drawMid() {
   layers.mid.clearLayers();
   if (!state.town) return;
   const m = L.marker([state.town.lat, state.town.lon], {
-    icon: L.divIcon({ className: '', html: '<div class="pin-meet" aria-hidden="true"><svg viewBox="8 15 48 34"><g fill="#fff"><circle cx="25" cy="32" r="13" opacity=".45"/><circle cx="39" cy="32" r="13" opacity=".45"/><path d="M32 21.05A13 13 0 0 1 32 42.95A13 13 0 0 1 32 21.05Z"/></g></svg></div>', iconSize: [44, 44], iconAnchor: [22, 22] }),
+    icon: L.divIcon({ className: '', html: '<div class="pin-meet" aria-hidden="true"><span class="halves"></span></div>', iconSize: [44, 44], iconAnchor: [22, 22] }),
     draggable: true, title: 'Ontmoetingspunt, sleep om ergens anders te zoeken', zIndexOffset: 50, keyboard: true
   });
   m.bindTooltip(state.town.name, { permanent: true, direction: 'top', offset: [0, -22], className: 'meet-label' });
@@ -148,13 +141,13 @@ function drawMid() {
 }
 
 function drawLine(coordsLatLon, color, dashed = false) {
-  L.polyline(coordsLatLon, { color, weight: 4, opacity: .75, dashArray: dashed ? '4 7' : null }).addTo(layers.routes);
+  L.polyline(coordsLatLon, { color, weight: 6, opacity: .85, dashArray: dashed ? '4 7' : null }).addTo(layers.routes);
 }
 
 /** Een boog van ieders vertrekpunt naar het midden; de lijn groeit bij het tekenen. */
 function drawArcs(target) {
   state.persons.forEach((p, i) => {
-    const line = L.polyline(arcPoints(p, target), { color: PERSON_COLORS[i], weight: 4, noClip: true, smoothFactor: 0, className: 'arc', interactive: false }).addTo(layers.routes);
+    const line = L.polyline(arcPoints(p, target), { color: PERSON_COLORS[i], weight: 6, noClip: true, smoothFactor: 0, className: 'arc', interactive: false }).addTo(layers.routes);
     line.getElement()?.setAttribute('pathLength', '1');
   });
 }
@@ -173,7 +166,7 @@ function setStatus(msg, { error = false } = {}) {
   box.hidden = !msg;
   box.classList.toggle('bad', error);
   if (!msg) return;
-  if (!error) box.append(el('span', 'spin'));
+  if (!error) box.append(el('span', 'halves busy'));
   box.append(document.createTextNode(msg));
 }
 
@@ -353,10 +346,6 @@ function refreshGroups() {
   set('#occasionGroup button', k => k === state.occasion);
   set('#filterGroup button', k => state.filters.has(k));
   set('#sortGroup button', k => k === state.sort);
-  // Positie van de schuivende knop in de schakelaars.
-  for (const [id, keys, cur] of [['modeGroup', Object.keys(MODES), state.mode], ['sortGroup', Object.keys(SORTS), state.sort]]) {
-    $(id).style.setProperty('--i', keys.indexOf(cur));
-  }
   refreshTrip();
   const extras = [...state.filters].map(f => EXTRA_FILTERS[f].label.toLowerCase());
   $('optSummary').textContent = [fmtWhenShort(getWhen()), ...extras].join(', ');
@@ -697,6 +686,22 @@ function renderTowns() {
  * Samenkomstdiagram: per persoon een lijn waarvan de lengte de reistijd is.
  * Alle lijnen eindigen bij dezelfde ruit, zodat je de verdeling in één oogopslag ziet.
  */
+/** Laat de plaatsnaam de volle breedte vullen: korte namen breed, lange namen smal. */
+function fitTown() {
+  const name = document.querySelector('.bal-town span');
+  const width = name?.parentElement.clientWidth;
+  if (!width) return;
+  const n = name.textContent.length;
+  name.style.fontStretch = `${n <= 6 ? 130 : n <= 9 ? 100 : n <= 13 ? 75 : 55}%`;
+  name.style.fontSize = '100px';
+  name.style.whiteSpace = 'nowrap';
+  const size = Math.min(104, Math.floor(100 * width / name.getBoundingClientRect().width));
+  name.style.fontSize = `${Math.max(size, 36)}px`;
+  if (size < 36) name.style.whiteSpace = 'normal'; // te lang voor één regel
+}
+window.addEventListener('resize', fitTown);
+document.fonts?.ready.then(fitTown);
+
 function renderBalance() {
   const box = $('balance');
   box.replaceChildren();
@@ -704,7 +709,9 @@ function renderBalance() {
   const times = t.times || [];
   const max = Math.max(...times.filter(x => x != null), 1);
   const head = el('div', 'bal-head');
-  head.append(el('span', 'bal-town', t.name));
+  const town = el('span', 'bal-town');
+  town.append(el('span', '', t.name));
+  head.append(town);
   const f = fairness(times);
   if (f) head.append(el('span', 'bal-note', f.diff < FAIR_THRESHOLD_MIN ? `Iedereen ongeveer even lang onderweg` : `Verschil ${fmtMin(f.diff)}`));
   box.append(head);
@@ -722,6 +729,7 @@ function renderBalance() {
   if (state.relaxed) notes.push('weinig goed beoordeelde plekken, dus ook plekken zonder beoordeling');
   if (state.osmDown) notes.push('OpenStreetMap is even onbereikbaar, dus kroegen en speeltuinen ontbreken nu');
   box.append(el('p', 'bal-foot', notes.join(', ')));
+  fitTown();
 }
 
 function renderVenues({ fit = false } = {}) {
@@ -750,7 +758,7 @@ function renderVenues({ fit = false } = {}) {
     $('empty').hidden = false;
     $('empty').textContent = occasion().kids
       ? `Geen kindvriendelijke plekken gevonden in ${state.town.name}. Kies hierboven een andere plaats, of zet wensen uit.`
-      : `Geen plekken gevonden in ${state.town.name}. Kies hierboven een andere plaats, zet “Geen ketens” uit of versleep het blauwe punt op de kaart.`;
+      : `Geen plekken gevonden in ${state.town.name}. Kies hierboven een andere plaats, zet “Geen ketens” uit of versleep het midden op de kaart.`;
   }
 
   if (fit) {
@@ -874,7 +882,7 @@ async function selectVenue(id, { scroll = false } = {}) {
   });
   const item = document.querySelector(`.item[data-id="${CSS.escape(id)}"]`);
   if (scroll && item) item.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  focusMap([v.lat, v.lon], Math.max(map.getZoom(), 14));
+  map.setView([v.lat, v.lon], Math.max(map.getZoom(), 14));
   const pop = el('div');
   pop.append(el('strong', '', v.name));
   if (v.address) pop.append(el('div', '', v.address));

@@ -1,5 +1,7 @@
 # Redesign in Apple-stijl
 
+> Vervallen: dezelfde dag vervangen door [het expressieve ontwerp](2026-12-24-redesign-expressief-design.md). De indeling (inklappend formulier, lijnen naar het midden) is gebleven.
+
 **Waarom.** Het beginscherm was een formulier; het idee (samenkomen in het midden) zag je pas na het zoeken. De app moet er mooi en verzorgd uitzien.
 
 **Besloten door Marco:** de verkeersbordenstijl loslaten en een Apple-ontwerpstijl gebruiken.
