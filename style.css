@@ -9,6 +9,7 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
 :root {
   --ink: #12233f;
   --ink-2: #44536b;

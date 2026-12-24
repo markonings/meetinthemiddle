@@ -157,7 +157,9 @@ function renderPersons() {
   $('persons').replaceChildren(...state.persons.map((p, i) => {
     const wrap = el('div', 'person');
     wrap.style.setProperty('--c', PERSON_COLORS[i]);
-    const lbl = el('label', 'lbl', i === 0 ? 'Jij vertrekt uit' : state.persons.length === 2 ? 'De ander vertrekt uit' : `Persoon ${LETTERS[i]} vertrekt uit`);
+    // Bij een uitnodiging ben jij het lege veld; de afzender staat al ingevuld.
+    const me = state.invite ? Math.max(0, state.persons.findIndex(x => !x)) : 0;
+    const lbl = el('label', 'lbl', i === me ? 'Jij vertrekt uit' : state.persons.length === 2 ? 'De ander vertrekt uit' : `Persoon ${LETTERS[i]} vertrekt uit`);
     lbl.htmlFor = `addr${i}`;
 
     const row = el('div', 'addr');
