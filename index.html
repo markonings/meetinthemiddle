@@ -3,44 +3,37 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: https://tile.openstreetmap.org https://unpkg.com; connect-src https://photon.komoot.io https://routing.openstreetmap.de https://api.transitous.org https://overpass-api.de https://overpass.private.coffee https://overpass.kumi.systems; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; font-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org https://unpkg.com; connect-src 'self' https://api.eet.nu https://photon.komoot.io https://routing.openstreetmap.de https://api.transitous.org https://overpass-api.de https://overpass.private.coffee https://overpass.kumi.systems; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Meet in the Middle: afspreken halverwege</title>
-  <meta name="description" content="Vind een café, restaurant of kroeg halverwege twee woonplaatsen, op basis van reistijd met auto, fiets of OV.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🤝%3C/text%3E%3C/svg%3E">
+  <meta name="description" content="Vind een plaats halverwege waar iedereen ongeveer even lang onderweg is, en de leukste plekken daar. Met auto, fiets of OV, ook met kinderen of met een groep.">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#12233f">
+  <link rel="preload" href="fonts/overpass.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="topbar">
-  <span class="logo" aria-hidden="true">🤝</span>
-  <div>
-    <h1>Meet in the Middle</h1>
-    <p>Afspreken halverwege, op basis van reistijd</p>
-  </div>
-</header>
-
 <div class="layout">
-  <section class="side" aria-label="Zoeken en resultaten">
+  <main class="side">
+    <header class="brand">
+      <svg class="mark" viewBox="0 0 64 20" aria-hidden="true"><line x1="5" y1="10" x2="59" y2="10" stroke="currentColor" stroke-width="2"/><circle cx="5" cy="10" r="4.5" fill="#d1495b"/><circle cx="59" cy="10" r="4.5" fill="#0b4f9c"/><rect x="26" y="4" width="12" height="12" transform="rotate(45 32 10)" fill="#ffc629" stroke="#12233f" stroke-width="1.5"/></svg>
+      <h1>Meet in the Middle</h1>
+    </header>
+
     <form id="searchForm" class="panel" novalidate>
-      <div class="person">
-        <label for="addrA" class="lbl"><span class="dot dot-a"></span>Persoon A</label>
-        <div class="addr">
-          <input id="addrA" type="text" placeholder="Adres of plaats, bijv. Groningen" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sugA">
-          <button type="button" class="icon-btn" data-locate="A" title="Gebruik mijn locatie" aria-label="Gebruik mijn locatie voor persoon A">📍</button>
-          <ul id="sugA" class="suggestions" role="listbox" hidden></ul>
-        </div>
+      <div id="intro" class="intro">
+        <p class="pitch">Ver uit elkaar? Vul in waar jullie vandaan komen. Wij vinden een plaats waar iedereen ongeveer even lang onderweg is, en de beste plekken daar.</p>
+        <button type="button" id="exampleBtn" class="text-btn">Bekijk een voorbeeld: Groningen en Rotterdam</button>
       </div>
+      <p id="inviteBanner" class="banner" hidden></p>
 
-      <button type="button" id="swapBtn" class="swap" title="Wissel A en B" aria-label="Wissel persoon A en B">⇅</button>
-
-      <div class="person">
-        <label for="addrB" class="lbl"><span class="dot dot-b"></span>Persoon B</label>
-        <div class="addr">
-          <input id="addrB" type="text" placeholder="Adres of plaats, bijv. Maastricht" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sugB">
-          <button type="button" class="icon-btn" data-locate="B" title="Gebruik mijn locatie" aria-label="Gebruik mijn locatie voor persoon B">📍</button>
-          <ul id="sugB" class="suggestions" role="listbox" hidden></ul>
-        </div>
+      <div id="persons"></div>
+      <div class="person-actions">
+        <button type="button" id="addPerson" class="text-btn">Persoon toevoegen</button>
+        <button type="button" id="inviteBtn" class="text-btn">Laat de ander zelf invullen</button>
       </div>
 
       <fieldset>
@@ -49,28 +42,25 @@
       </fieldset>
 
       <fieldset>
-        <legend class="lbl">Wanneer</legend>
-        <div class="when">
-          <input id="whenDate" type="date" aria-label="Datum">
-          <input id="whenTime" type="time" step="900" aria-label="Tijd">
-        </div>
-        <p class="help">Bij OV plannen we aankomst op dit tijdstip; openingstijden worden hiermee gecontroleerd.</p>
+        <legend class="lbl">Waarvoor spreken jullie af?</legend>
+        <div class="chips" id="occasionGroup"></div>
       </fieldset>
 
-      <fieldset>
-        <legend class="lbl">Soort plek</legend>
-        <div class="chips" id="typeGroup"></div>
-      </fieldset>
-
-      <fieldset>
-        <legend class="lbl">Wensen</legend>
-        <div class="chips" id="filterGroup"></div>
-      </fieldset>
-
-      <div class="row">
-        <label for="radiusSel" class="lbl">Zoeken binnen</label>
-        <select id="radiusSel"></select>
-      </div>
+      <details id="moreOpts" class="more">
+        <summary><span>Wanneer en wensen</span> <span id="optSummary" class="opt-summary"></span></summary>
+        <fieldset>
+          <legend class="lbl">Wanneer</legend>
+          <div class="when">
+            <input id="whenDate" type="date" aria-label="Datum">
+            <input id="whenTime" type="time" step="900" aria-label="Tijd">
+          </div>
+          <p class="help">Bij OV plannen we aankomst op dit tijdstip. Openingstijden controleren we hiermee.</p>
+        </fieldset>
+        <fieldset>
+          <legend class="lbl">Wensen</legend>
+          <div class="chips" id="filterGroup"></div>
+        </fieldset>
+      </details>
 
       <button type="submit" id="findBtn" class="primary">Zoek een plek in het midden</button>
       <p id="formError" class="error" role="alert" hidden></p>
@@ -79,29 +69,41 @@
     <div id="status" class="status" role="status" aria-live="polite" hidden></div>
 
     <section id="results" class="results" hidden aria-labelledby="resTitle">
-      <div id="summary" class="summary"></div>
-      <div class="res-head">
-        <h2 id="resTitle">Plekken</h2>
-        <button type="button" id="shareSearchBtn" class="link-btn">🔗 Deel deze zoekopdracht</button>
+      <div id="balance" class="balance"></div>
+
+      <div class="towns-wrap">
+        <h2 id="townTitle" class="h2">Plaatsen in het midden</h2>
+        <div id="townGroup" class="towns" role="group" aria-labelledby="townTitle"></div>
       </div>
-      <div class="seg seg-sm" id="sortGroup" role="group" aria-label="Sorteren"></div>
+
+      <div class="res-head">
+        <h2 id="resTitle" class="h2">Plekken</h2>
+        <div class="seg seg-sm" id="sortGroup" role="group" aria-label="Sorteren"></div>
+      </div>
       <ol id="resList" class="res-list"></ol>
-      <button type="button" id="moreBtn" class="secondary" hidden>Toon meer</button>
-      <div id="empty" class="empty" hidden></div>
+      <button type="button" id="moreBtn" class="secondary" hidden>Meer plekken tonen</button>
+      <p id="empty" class="empty" hidden></p>
+      <p class="method">Cijfers komen van <a href="https://www.eet.nu" target="_blank" rel="noopener">Eet.nu</a>, gecorrigeerd voor het aantal reviews. Zaken zonder cijfer rangschikken we op lokale zaak, complete gegevens en een levendig centrum.</p>
+
+      <div id="shareBar" class="share-bar">
+        <button type="button" id="shareTop3" class="primary">Stuur de top 3 naar de groep</button>
+        <p class="help">Iedereen antwoordt met 1, 2 of 3. Werkt in WhatsApp, Signal en sms. <button type="button" id="shareSearchBtn" class="text-btn">Of deel de hele zoekopdracht.</button></p>
+      </div>
     </section>
 
     <footer class="foot">
-      Kaart en horeca: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-bijdragers ·
-      Routes: <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS OSRM</a> ·
-      OV: <a href="https://transitous.org" target="_blank" rel="noopener">Transitous</a> ·
-      Adressen: <a href="https://photon.komoot.io" target="_blank" rel="noopener">Photon</a>.
-      Adressen worden alleen naar deze diensten gestuurd om routes te berekenen en niet opgeslagen.
+      Beoordelingen en restaurantgegevens: <a href="https://www.eet.nu" target="_blank" rel="noopener">Eet.nu</a>.
+      Kaart en horeca: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-bijdragers.
+      Routes: <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS OSRM</a>.
+      OV: <a href="https://transitous.org" target="_blank" rel="noopener">Transitous</a>.
+      Adressen: <a href="https://photon.komoot.io" target="_blank" rel="noopener">Photon</a>. Plaatsen: <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a> (CC BY).
+      Plaatsen gaan alleen naar deze diensten om routes te berekenen en worden niet opgeslagen.
     </footer>
-  </section>
+  </main>
 
   <section class="map-col" aria-label="Kaart">
     <div id="map"></div>
-    <p class="map-hint" id="mapHint" hidden>Sleep 🤝 om ergens anders in de buurt te zoeken.</p>
+    <p class="map-hint" id="mapHint" hidden>Sleep de gele ruit om ergens anders te zoeken</p>
   </section>
 </div>
 

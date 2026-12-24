@@ -1,28 +1,33 @@
 # Meet in the Middle
 
-Webapp om af te spreken met iemand die ver weg woont. Je vult twee adressen in en kiest auto, fiets of OV. De app zoekt het punt halverwege de **reistijd** (niet de afstand) en stelt daar horeca voor: café, restaurant, bar, kroeg, biertuin, snackbar of ijssalon.
+Webapp om af te spreken met mensen die ver weg wonen. Vul in waar iedereen vandaan komt (2 tot 6 personen), kies auto, fiets of OV en waarvoor je afspreekt. De app zoekt een **plaats** waar iedereen ongeveer even lang onderweg is, en daar de best beoordeelde plekken.
 
 ## Wat het doet
 
-- **Middelpunt op reistijd.** Voor auto en fiets is dat het punt op de route A→B waar de helft van de reistijd om is. Voor OV is het de halte in de reis waar de helft van de reistijd om is; vaak een groot station.
-- **Reistijd per plek, voor allebei.** Daarna sorteren op *eerlijkst* (kleinste verschil), *snelst samen* of *dichtst bij het midden*.
-- **Wensen.** Terras, vegetarisch, rolstoeltoegankelijk en *open op dat moment*, op basis van de opgegeven datum en tijd.
-- **OV op tijdstip.** De OV-reis wordt gepland met aankomst op het gekozen tijdstip.
-- **Middelpunt verslepen.** Sleep 🤝 naar een stad in de buurt om daar te zoeken.
-- **Delen.** Deel een plek (met reistijden en routelink) of de hele zoekopdracht als link. De link bevat de zoekopdracht en start die direct.
-- Zoekgebied wordt automatisch vergroot als er te weinig plekken zijn.
+- **Plaatsen in het midden.** Eerst een ruw middelpunt: halverwege de reistijd (twee personen) of het zwaartepunt (groep). Daaromheen zoekt de app steden en dorpen, berekent ieders reistijd en kiest op kortste maximale reistijd, gelijke verdeling en grootte van de plaats. Bij OV telt ook de halte halverwege de reis mee. Je kunt een andere plaats kiezen of de gele ruit op de kaart verslepen.
+- **Gelegenheid:** koffie, lunch of diner, borrel, met kinderen, ijsje.
+- **Kwaliteit:** cijfers van Eet.nu, gecorrigeerd voor het aantal reviews. De wens "Goed beoordeeld" (standaard aan) toont alleen zaken vanaf een 7,5. Snackbars en afhaal vallen weg, ketens staan standaard uit. Zaken zonder cijfer worden geschat op OSM-gegevens (lokale zaak, website, openingstijden, levendig centrum).
+- **Met kinderen:** kindvriendelijk of vermaak voor kinderen volgens Eet.nu, een kinderhoek, pannenkoeken, of een speeltuin of kinderboerderij vlakbij (OSM). Kroegen en bars vallen weg.
+- **Wensen:** goed beoordeeld, geen ketens, terras, vegetarisch, rolstoeltoegankelijk, open op dat moment.
+- **Sorteren:** aanbevolen (kwaliteit tegen extra reistijd), eerlijkst, snelst.
+- **Delen en afspreken:** een plek voorstellen, de top 3 naar de groep sturen (antwoorden met 1, 2 of 3), de ander zelf laten invullen via een uitnodigingslink, en een agenda-item (.ics) downloaden.
+- **Robuust:** werkt de Overpass-server niet, dan gaat de app na 15 seconden door met Eet.nu en meldt dat.
+
+Zie [docs/review-2026-12.md](docs/review-2026-12.md) voor de review van techniek, conversie en vormgeving, en het vervolgplan.
 
 ## Databronnen (gratis, geen API-sleutel)
 
-| Wat | Dienst |
-| --- | --- |
-| Kaart | OpenStreetMap-tegels via Leaflet |
-| Adressen zoeken | [Photon](https://photon.komoot.io) |
-| Routes auto/fiets/lopen | [FOSSGIS OSRM](https://routing.openstreetmap.de) |
-| Openbaar vervoer | [Transitous](https://transitous.org) (MOTIS) |
-| Horeca en kenmerken | OpenStreetMap via Overpass API |
+| Wat | Dienst | Voorwaarde |
+| --- | --- | --- |
+| Beoordelingen en restaurantlabels | [Eet.nu](https://www.eet.nu) | Gewone link naar Eet.nu op elke pagina met hun gegevens |
+| Kroegen, cafés, speeltuinen | OpenStreetMap via Overpass | Bronvermelding (ODbL) |
+| Plaatsen met inwonertal (NL, BE, LU) | [GeoNames](https://www.geonames.org), in `data/places.json` | CC BY 4.0 |
+| Kaart | OpenStreetMap-tegels via Leaflet | Bronvermelding |
+| Adressen | [Photon](https://photon.komoot.io) | Fair use |
+| Routes auto, fiets, lopen | [FOSSGIS OSRM](https://routing.openstreetmap.de) | Fair use |
+| Openbaar vervoer | [Transitous](https://transitous.org) | Fair use |
 
-Beperkingen: er zijn geen Google-sterren. Openingstijden en kenmerken zoals terras zijn zo compleet als OpenStreetMap is. De publieke Overpass-servers zijn soms kort overbelast; de app probeert dan opnieuw. De openingstijdenparser kent de gangbare notaties; seizoenen en zonsondergang tonen als "onbekend".
+Lettertype: Overpass (SIL Open Font License), zelf gehost in `fonts/`.
 
 ## Online
 
@@ -40,7 +45,7 @@ python3 -m http.server 8765
 
 Open daarna http://localhost:8765.
 
-Tests voor de rekenlogica (middelpunt, openingstijden, deellink):
+Tests voor de rekenlogica (middelpunt, plaatskeuze, kwaliteit, kindvriendelijk, openingstijden, samenvoegen met Eet.nu, agenda, deellink):
 
 ```bash
 node --test tests/
@@ -50,13 +55,9 @@ node --test tests/
 
 - `index.html`: opmaak van de pagina
 - `style.css`: stijl (mobiel eerst; vanaf 900 px een zijpaneel met de kaart ernaast)
-- `src/core.js`: pure functies (middelpunt, openingstijden, sorteren, URL-state)
+- `src/core.js`: pure functies (middelpunt, plaatskeuze, kwaliteit, filters, openingstijden, agenda, URL-state)
 - `src/api.js`: alle netwerkverzoeken
 - `src/app.js`: kaart en interactie
+- `data/places.json`: plaatsen in NL, BE en LU vanaf 5.000 inwoners
+- `docs/`: review en vervolgplan
 - `tests/`: unit tests voor `core.js`
-
-## Ideeën voor later
-
-- Meer dan twee personen (middelpunt via minimale maximale reistijd).
-- Per persoon een eigen vervoermiddel (A met de auto, B met de trein).
-- Eigen Overpass- of OSRM-instantie bij veel gebruik.

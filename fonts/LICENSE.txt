@@ -1,0 +1,2 @@
+Overpass (variabel), SIL Open Font License 1.1.
+Bron: @fontsource-variable/overpass 5.3.1, https://github.com/RedHatOfficial/Overpass

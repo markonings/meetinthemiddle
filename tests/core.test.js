@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   timeMidpoint, transitHub, decodePolyline, parseOpeningHours, isOpenAt,
-  sortVenues, dedupeVenues, encodeState, decodeState, normalizeVenue, passesFilters
+  sortVenues, dedupeVenues, encodeState, decodeState, normalizeVenue, passesFilters,
+  fairness, rankTowns, qualityScore, kidSignals, buildIcs, mergeSources, normalizeEetVenue, adjustedRating, normName
 } from '../src/core.js';
 
 test('timeMidpoint volgt reistijd, niet afstand', () => {
@@ -54,33 +55,91 @@ test('openingstijden: gangbare notaties', () => {
   assert.equal(parseOpeningHours('Mo 10:00-12:00')[1].length, 0);
 });
 
-test('sortVenues: eerlijkst, snelst, dichtst bij', () => {
+test('sortVenues: aanbevolen, eerlijkst, snelst; onvolledig achteraan', () => {
   const v = [
-    { id: 1, diff: 2, total: 80, distToMid: 900 },
-    { id: 2, diff: 10, total: 50, distToMid: 100 },
-    { id: 3, diff: Infinity, total: Infinity, distToMid: 50, timeA: null, timeB: 5 }
-  ].map(x => ({ timeA: 1, timeB: 1, ...x }));
+    { id: 1, fair: fairness([40, 42]), rec: 5, distToMid: 900 },
+    { id: 2, fair: fairness([30, 45]), rec: 9, distToMid: 100 },
+    { id: 3, fair: null, rec: -Infinity, distToMid: 50 }
+  ];
+  assert.deepEqual(sortVenues(v, 'recommended').map(x => x.id), [2, 1, 3]);
   assert.deepEqual(sortVenues(v, 'fair').map(x => x.id), [1, 2, 3]);
-  assert.deepEqual(sortVenues(v, 'fast').map(x => x.id), [2, 1, 3]);
-  assert.deepEqual(sortVenues(v, 'distance').map(x => x.id), [3, 2, 1]);
+  assert.deepEqual(sortVenues(v, 'fast').map(x => x.id), [1, 2, 3]);
 });
 
-test('zoekopdracht in de URL heen en terug', () => {
+test('rankTowns: kortste maximum wint, stad krijgt voorrang, geen dubbele plaatsen', () => {
+  const towns = [
+    { name: 'Dorp', kind: 'town', lat: 52.0, lon: 5.0, times: [50, 52] },
+    { name: 'Stad', kind: 'city', lat: 52.3, lon: 5.3, times: [55, 56] },     // 56 - 12 bonus wint
+    { name: 'Stad-Noord', kind: 'town', lat: 52.301, lon: 5.301, times: [54, 55] }, // te dichtbij Stad
+    { name: 'Scheef', kind: 'city', lat: 51.5, lon: 4.5, times: [20, 90] },
+    { name: 'Onbereikbaar', kind: 'city', lat: 50, lon: 4, times: [10, null] }
+  ];
+  assert.deepEqual(rankTowns(towns).map(t => t.name), ['Stad', 'Dorp', 'Scheef']);
+});
+
+test('qualityScore: goed beoordeeld gaat voor, keten weegt mee', () => {
+  const base = { website: 'x', openingHours: 'x', cuisine: 'x', address: 'x' };
+  const rated = { ...base, rating: 88, reviews: 40 };
+  const unrated = { ...base, notable: true, description: 'x' };
+  assert.ok(qualityScore(rated) > qualityScore(unrated));
+  assert.ok(qualityScore(unrated) <= 5);
+  assert.ok(qualityScore({ ...base, chain: true }) < qualityScore(base));
+  // Eén review van 100 telt minder dan veertig van 88.
+  assert.ok(adjustedRating({ rating: 100, reviews: 1 }) < adjustedRating(rated));
+});
+
+test('kidSignals: speeltuin, pannenkoeken en Eet.nu-labels', () => {
+  const v = { lat: 52, lon: 5, pancake: true, eetId: 7 };
+  const near = [{ lat: 52.0005, lon: 5 }];
+  assert.deepEqual(kidSignals(v, near, [], new Set([7])), ['Kindvriendelijk', 'Speeltuin vlakbij', 'Pannenkoeken']);
+  assert.deepEqual(kidSignals({ lat: 52, lon: 5 }, [{ lat: 52.01, lon: 5 }]), []);
+  const kidsOnly = { kids: [], kind: 'restaurant' };
+  assert.equal(passesFilters(kidsOnly, new Set(), new Date(), { kids: true }), false);
+  assert.equal(passesFilters({ kids: ['Speeltuin vlakbij'], kind: 'pub' }, new Set(), new Date(), { kids: true }), false);
+  assert.equal(passesFilters({ kids: ['Speeltuin vlakbij'], kind: 'cafe' }, new Set(), new Date(), { kids: true }), true);
+});
+
+test('Eet.nu samenvoegen met OSM op kernnaam en afstand', () => {
+  const osm = [{ id: 'node/1', name: 'Eetcafé De Kleine', lat: 52.5, lon: 6.08 }];
+  const eet = [
+    normalizeEetVenue({ id: 9, name: 'De Kleine', category: 'Dutch', rating: 84, counters: { reviews: 225 }, geolocation: { latitude: 52.5004, longitude: 6.0801 }, url: 'u' }),
+    normalizeEetVenue({ id: 10, name: 'De Kleine', category: 'Dutch', rating: 70, counters: { reviews: 3 }, geolocation: { latitude: 52.6, longitude: 6.2 } }),
+    normalizeEetVenue({ id: 11, name: 'Os en Peper', category: 'French', rating: 91, counters: { reviews: 28 }, geolocation: { latitude: 52.51, longitude: 6.09 } })
+  ];
+  const out = mergeSources(osm, eet);
+  assert.equal(out.length, 3);
+  assert.equal(out[0].rating, 84);
+  assert.equal(out[0].eetUrl, 'u');
+  assert.equal(normName('Grand Café de Kroon'), 'kroon');
+  assert.equal(normalizeEetVenue({ id: 1, name: 'x', geolocation: {} }), null);
+});
+
+test('buildIcs maakt een geldig agenda-item', () => {
+  const ics = buildIcs({ title: 'Koffie, bij X; ja', location: 'Markt 1, Utrecht', start: new Date(Date.UTC(2026, 11, 27, 18)), uid: 'a' });
+  assert.match(ics, /DTSTART:20261227T180000Z/);
+  assert.match(ics, /DTEND:20261227T200000Z/);
+  assert.match(ics, /SUMMARY:Koffie\\, bij X\\; ja/);
+  assert.ok(ics.includes('\r\n'));
+});
+
+test('zoekopdracht in de URL heen en terug, ook oude links', () => {
   const s = {
-    a: { lat: 53.2194, lon: 6.5665, label: 'Groningen, Nederland' },
-    b: { lat: 50.8514, lon: 5.691, label: 'Maastricht' },
-    mode: 'transit', types: new Set(['cafe', 'pub']), filters: new Set(['terrace']), radius: 3000, when: '2026-12-27T19:00'
+    persons: [{ lat: 53.2194, lon: 6.5665, label: 'Groningen, Nederland' }, { lat: 50.8514, lon: 5.691, label: 'Maastricht' }, null],
+    mode: 'transit', occasion: 'kids', filters: new Set(['terrace']), when: '2026-12-27T19:00', invite: true
   };
   const back = decodeState('#' + encodeState(s));
-  assert.equal(back.a.label, 'Groningen, Nederland');
+  assert.equal(back.persons.length, 3);
+  assert.equal(back.persons[0].label, 'Groningen, Nederland');
+  assert.equal(back.persons[2], null);
   assert.equal(back.mode, 'transit');
-  assert.deepEqual([...back.types], ['cafe', 'pub']);
+  assert.equal(back.occasion, 'kids');
   assert.deepEqual([...back.filters], ['terrace']);
-  assert.equal(back.radius, 3000);
   assert.equal(back.when, '2026-12-27T19:00');
-  // Ongeldige invoer wordt genegeerd.
-  const bad = decodeState('#a=999,1,x&m=raket&t=casino&r=7');
-  assert.equal(bad.a, null); assert.equal(bad.mode, null); assert.equal(bad.types.size, 0); assert.equal(bad.radius, null);
+  assert.equal(back.invite, true);
+  const old = decodeState('#a=52.1,5.1,Utrecht&b=51.9,4.5,Rotterdam&m=car');
+  assert.equal(old.persons[1].label, 'Rotterdam');
+  const bad = decodeState('#p=999,1,x&m=raket&o=casino');
+  assert.equal(bad.persons[0], null); assert.equal(bad.mode, null); assert.equal(bad.occasion, null); assert.equal(bad.filters, null);
 });
 
 test('normalizeVenue en filters', () => {
