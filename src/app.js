@@ -1,14 +1,15 @@
 import {
   VENUE_TYPES, OCCASIONS, EXTRA_FILTERS, MODES, PERSON_COLORS, MAX_PERSONS, FAIR_THRESHOLD_MIN,
   haversine, centroid, maxSpread, fmtDist, fmtMin, timeMidpoint, transitHub, decodePolyline,
-  isOpenAt, qualityScore, kidSignals, passesFilters, fairness, rankTowns, recommendScore, sortVenues,
+  isOpenAt, qualityScore, kidSignals, accessSignals, businessScore, passesFilters, fairness, rankTowns, recommendScore, sortVenues,
   buildIcs, encodeState, decodeState, mergeSources, arcPoints, adjustedRating, fmtGrade, EET_EXCLUDE
 } from './core.js';
-import { geocode, reverseGeocode, osrmRoute, osrmTable, transitPlan, fetchVenues, fetchTowns, fetchEetnu, pool } from './api.js';
+import { geocode, reverseGeocode, osrmRoute, osrmTable, transitPlan, fetchVenues, fetchBusiness, fetchTowns, fetchEetnu, pool } from './api.js';
 
 const L = window.L;
 const $ = id => document.getElementById(id);
 const VENUE_RADII = [1500, 3000];  // rond het centrum van de gekozen plaats
+const BUSINESS_RADII = [5000, 10000]; // hotels liggen vaak buiten de stad, bij een afrit
 const MAX_CANDIDATES = 30;         // zoveel plekken krijgen een reistijdberekening
 const PAGE_SIZE = 6;
 const MIN_RESULTS = 5;
@@ -36,6 +37,11 @@ const state = {
 const short = l => (l?.label || '').split(',')[0];
 const personName = i => short(state.persons[i]) || `Persoon ${LETTERS[i]}`;
 const occasion = () => OCCASIONS[state.occasion];
+const occasionTitle = () => occasion().title || occasion().label;
+// Met OV moet je de zaak lopend kunnen bereiken, dus dan blijft het zoekgebied klein.
+const searchRadii = () => (occasion().business && state.mode !== 'transit' ? BUSINESS_RADII : VENUE_RADII);
+/** "in Zwolle", of "bij Zwolle" als het zoekgebied ruimer is dan de plaats zelf. */
+const whereText = () => `${occasion().business ? 'bij' : 'in'} ${state.town.name}`;
 
 /* ── Iconen: lijntekeningen op een raster van 24 ── */
 const ICONS = {
@@ -46,6 +52,7 @@ const ICONS = {
   food: '<path d="M7 3v18M4 3v4.5a3 3 0 0 0 6 0V3M17 21v-7M17 14c-2 0-3-1.5-3-5 0-3.5 1.5-6 3-6z"/>',
   drinks: '<path d="M7 3h10l-.6 6a4.42 4.42 0 0 1-8.8 0zM12 13v7M8.5 20.5h7M7.3 7h9.4"/>',
   kids: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14a4 4 0 0 0 7 0M9 9.8h.01M15 9.8h.01M12 3.5c-1.5 1-1.2 3 .6 2.8"/>',
+  business: '<rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5M3.5 12.5h17M12 11.5v2"/>',
   icecream: '<path d="M6.5 11a5.5 5.5 0 1 1 11 0M5.5 11h13M7.5 11L12 21.5 16.5 11"/>',
   route: '<path d="M20.5 3.5L3.5 10.8l7 2.7 2.7 7z"/>',
   web: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/>',
@@ -347,7 +354,10 @@ function refreshGroups() {
   set('#filterGroup button', k => state.filters.has(k));
   set('#sortGroup button', k => k === state.sort);
   refreshTrip();
-  const extras = [...state.filters].map(f => EXTRA_FILTERS[f].label.toLowerCase());
+  // Ketens zijn zakelijk juist gewenst: die wens telt dan niet mee.
+  const chainBtn = document.querySelector('#filterGroup [data-key=noChains]');
+  if (chainBtn) chainBtn.hidden = !!occasion().business;
+  const extras = [...state.filters].filter(f => !(f === 'noChains' && occasion().business)).map(f => EXTRA_FILTERS[f].label.toLowerCase());
   $('optSummary').textContent = [fmtWhenShort(getWhen()), ...extras].join(', ');
 }
 
@@ -580,23 +590,25 @@ async function loadVenues(town, { fit = false } = {}) {
 
   const when = getWhen();
   const occ = occasion();
-  let radius = VENUE_RADII[0], list = [], all = [];
+  const radii = searchRadii();
+  const rules = { kids: !!occ.kids, business: !!occ.business };
+  let radius = radii[0], list = [], all = [];
   state.relaxed = false;
-  for (radius of VENUE_RADII) {
-    setStatus(`${occ.label} zoeken in ${town.name}…`);
+  for (radius of radii) {
+    setStatus(`${occasionTitle()} zoeken ${whereText()}…`);
     all = await gatherVenues(town, radius, occ);
-    list = all.filter(v => passesFilters(v, state.filters, when, { kids: !!occ.kids }));
+    list = all.filter(v => passesFilters(v, state.filters, when, rules));
     if (list.length >= MIN_RESULTS) break;
   }
   // Te weinig goed beoordeelde plekken? Dan ook plekken zonder (goede) beoordeling tonen.
   if (list.length < 3 && state.filters.has('topRated')) {
-    const wider = all.filter(v => passesFilters(v, state.filters, when, { kids: !!occ.kids, relaxRating: true }));
+    const wider = all.filter(v => passesFilters(v, state.filters, when, { ...rules, relaxRating: true }));
     if (wider.length > list.length) { list = wider; state.relaxed = true; }
   }
   state.usedRadius = radius;
 
   // Voorselectie op kwaliteit en nabijheid, daarna echte reistijden.
-  const pre = v => v.quality - v.distToMid / 400;
+  const pre = v => v.quality - v.distToMid / (occ.business ? 4000 : 400);
   list = list.sort((x, y) => pre(y) - pre(x)).slice(0, MAX_CANDIDATES);
   if (list.length) {
     setStatus(`Reistijden berekenen voor ${list.length} plekken…`);
@@ -621,7 +633,7 @@ async function gatherVenues(town, radius, occ) {
   // Na een mislukte poging een minuut lang niet opnieuw wachten op Overpass.
   const empty = { venues: [], playgrounds: [], petZoos: [] };
   const skipOsm = state.osmDownSince && Date.now() - state.osmDownSince < 60000;
-  const osmOrEmpty = skipOsm ? Promise.resolve(empty) : fetchVenues(occ.types, town, radius, { deadline: 15000 })
+  const osmOrEmpty = skipOsm ? Promise.resolve(empty) : (occ.business ? fetchBusiness(town, radius, { deadline: 15000 }) : fetchVenues(occ.types, town, radius, { deadline: 15000 }))
     .then(r => { state.osmDown = false; state.osmDownSince = 0; return r; })
     .catch(err => { console.warn(err); state.osmDown = true; state.osmDownSince = Date.now(); return empty; });
   const [osm, eetAll, eetKids, eetFun, eetTerrace, eetVeg] = await Promise.all([
@@ -637,7 +649,7 @@ async function gatherVenues(town, radius, occ) {
   const seen = new Set();
   const eet = [...eetAll, ...eetKids, ...eetFun]
     .filter(v => !seen.has(v.eetId) && seen.add(v.eetId))
-    .filter(v => !EET_EXCLUDE.test(v.category) && (occ.eet.test(v.category) || kidIds.has(v.eetId)));
+    .filter(v => !EET_EXCLUDE.test(v.category) && (occ.eet.test(v.category) || kidIds.has(v.eetId) || (occ.business && occ.eet.test(v.name))));
   const venues = mergeSources(osm.venues, eet);
   return venues.map(v => {
     const density = venues.reduce((n, o) => n + (o !== v && haversine(o, v) < 250 ? 1 : 0), 0);
@@ -645,7 +657,9 @@ async function gatherVenues(town, radius, occ) {
     if (terraceIds.has(v.eetId)) out.terrace = true;
     if (vegIds.has(v.eetId)) out.veg = true;
     out.kids = kidSignals(out, osm.playgrounds, osm.petZoos, kidIds, funIds);
-    out.quality = qualityScore(out, density);
+    out.access = occ.business ? accessSignals(out, osm.junctions, osm.stations) : [];
+    if (occ.business && out.hotel) out.kind = 'hotel';
+    out.quality = occ.business ? businessScore(out, state.mode) : qualityScore(out, density);
     return out;
   });
 }
@@ -725,9 +739,10 @@ function renderBalance() {
   });
   box.append(rows);
   const notes = [MODES[state.mode].label + (state.mode === 'transit' ? `, aankomst ${$('whenTime').value}` : '')];
-  if (state.usedRadius > VENUE_RADII[0]) notes.push(`zoekgebied vergroot tot ${fmtDist(state.usedRadius)}`);
+  if (state.usedRadius > searchRadii()[0]) notes.push(`zoekgebied vergroot tot ${fmtDist(state.usedRadius)}`);
   if (state.relaxed) notes.push('weinig goed beoordeelde plekken, dus ook plekken zonder beoordeling');
-  if (state.osmDown) notes.push('OpenStreetMap is even onbereikbaar, dus kroegen en speeltuinen ontbreken nu');
+  if (state.osmDown) notes.push(`OpenStreetMap is even onbereikbaar, dus ${occasion().business ? 'de meeste hotels' : 'kroegen en speeltuinen'} ontbreken nu`);
+  if (occasion().business) notes.push('vraag de locatie zelf of er een vergaderruimte vrij is');
   box.append(el('p', 'bal-foot', notes.join(', ')));
   fitTown();
 }
@@ -735,7 +750,7 @@ function renderBalance() {
 function renderVenues({ fit = false } = {}) {
   $('results').hidden = false;
   $('empty').hidden = true;
-  $('resTitle').textContent = `${occasion().label} in ${state.town.name}`;
+  $('resTitle').textContent = `${occasionTitle()} ${whereText()}`;
   renderBalance();
   refreshGroups();
   const when = getWhen();
@@ -758,6 +773,8 @@ function renderVenues({ fit = false } = {}) {
     $('empty').hidden = false;
     $('empty').textContent = occasion().kids
       ? `Geen kindvriendelijke plekken gevonden in ${state.town.name}. Kies hierboven een andere plaats, of zet wensen uit.`
+      : occasion().business
+      ? `Geen hotels of congrescentra gevonden bij ${state.town.name}. Kies hierboven een andere plaats of versleep het midden op de kaart.`
       : `Geen plekken gevonden in ${state.town.name}. Kies hierboven een andere plaats, zet “Geen ketens” uit of versleep het midden op de kaart.`;
   }
 
@@ -780,9 +797,10 @@ function whyText(v) {
   if (adj != null && adj >= 80) bits.push(`een ${fmtGrade(v.rating)} op Eet.nu`);
   if (v.fair && v.fair.diff < FAIR_THRESHOLD_MIN) bits.push('iedereen reist ongeveer even lang');
   if (v.kids.length) bits.push(v.kids.slice(0, 2).join(' en ').toLowerCase());
-  if (v.density >= 8) bits.push('midden in het centrum');
+  if (v.access.length) bits.push(v.access.join(', ').toLowerCase());
+  if (v.density >= 8 && !occasion().business) bits.push('midden in het centrum');
   if (v.notable) bits.push('bekende plek');
-  if (!v.chain && v.website) bits.push('lokale zaak');
+  if (!v.chain && v.website && !occasion().business) bits.push('lokale zaak');
   if (!bits.length) return '';
   const s = bits.join(', ');
   return s[0].toUpperCase() + s.slice(1) + '.';
@@ -793,10 +811,11 @@ function tags(v, when) {
   const o = openState(v, when);
   if (o.cls !== 't-unknown') out.push([o.cls, o.txt]); // 'onbekend' bij elke zaak is ruis
   v.kids.forEach(k => out.push(['t-kids', k]));
+  v.access.forEach(a => out.push(['', a]));
   if (v.terrace) out.push(['', 'Terras']);
   if (v.veg) out.push(['', 'Vegetarisch']);
   if (v.wheelchair === 'yes') out.push(['', 'Rolstoeltoegankelijk']);
-  if (v.chain) out.push(['', 'Keten']);
+  if (v.chain && !occasion().business) out.push(['', 'Keten']);
   return out;
 }
 
@@ -938,7 +957,7 @@ function timesLine(v) {
 
 function shareVenue(v) {
   const text = [
-    `Zullen we afspreken bij ${v.name} in ${state.town.name}?`,
+    `Zullen we afspreken bij ${v.name}${occasion().business ? '' : ` in ${state.town.name}`}?`,
     v.address,
     fmtWhen(getWhen()),
     '',
@@ -954,7 +973,7 @@ function shareTop3() {
   const top = sortVenues(state.venues, state.sort).slice(0, 3);
   if (!top.length) return;
   const lines = top.map((v, k) => `${k + 1}. ${v.name}${v.address ? `, ${v.address}` : ''}\n   ${(v.times || []).map((t, i) => `${personName(i)} ${fmtMin(t)}`).join(', ')}`);
-  const text = [`Waar spreken we af in ${state.town.name}? ${fmtWhen(getWhen())}.`, 'Antwoord met 1, 2 of 3.', '', ...lines].join('\n');
+  const text = [`Waar spreken we af ${whereText()}? ${fmtWhen(getWhen())}.`, 'Antwoord met 1, 2 of 3.', '', ...lines].join('\n');
   share({ title: 'Waar spreken we af?', text, url: appUrl(currentHash()) });
 }
 

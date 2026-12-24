@@ -139,6 +139,21 @@ async function overpass(query, { onRetry, deadline = 45000 } = {}) {
 
 const around = (r, c) => `(around:${Math.round(r)},${c.lat.toFixed(5)},${c.lon.toFixed(5)})`;
 
+/** Hotels en congrescentra, met afritten en stations in de buurt (voor een zakelijke afspraak). */
+export async function fetchBusiness(center, radius, opts) {
+  const a = around(radius, center), wide = around(radius + 2500, center);
+  const query = `[out:json][timeout:25];(nwr["tourism"="hotel"]["name"]${a};nwr["amenity"="conference_centre"]["name"]${a};node["highway"="motorway_junction"]${wide};nwr["railway"="station"]["station"!~"subway|light_rail"]${wide};);out center tags;`;
+  const elements = await overpass(query, opts);
+  const point = el => ({ lat: el.lat ?? el.center?.lat, lon: el.lon ?? el.center?.lon });
+  const isVenue = t => t && (t.tourism === 'hotel' || t.amenity === 'conference_centre') && !t.disused && t.access !== 'private';
+  return {
+    venues: dedupeVenues(elements.filter(el => isVenue(el.tags)).map(normalizeVenue).filter(Boolean)),
+    junctions: elements.filter(el => el.tags?.highway === 'motorway_junction').map(point),
+    stations: elements.filter(el => el.tags?.railway === 'station').map(point),
+    playgrounds: [], petZoos: []
+  };
+}
+
 /** Horeca plus speeltuinen en kinderboerderijen in de buurt (voor het kindvriendelijk-filter). */
 export async function fetchVenues(types, center, radius, opts) {
   const amenities = [...new Set([...types].map(t => VENUE_TYPES[t].amenity))].sort().join('|');

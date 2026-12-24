@@ -170,3 +170,30 @@ test('arcPoints: begint en eindigt op de punten en buigt naar het noorden', asyn
   }
   assert.ok(arcPoints(west, west).flat().every(Number.isFinite));
 });
+
+test('zakelijk: hotel bij de afrit wint met de auto, hotel bij het station met OV', async () => {
+  const { accessSignals, businessScore, normalizeVenue } = await import('../src/core.js');
+  const at = (id, name, lat, tags = {}) => normalizeVenue({ type: 'node', id, lat, lon: 5, tags: { name, tourism: 'hotel', ...tags } });
+  const junctions = [{ lat: 52.05, lon: 5 }], stations = [{ lat: 52.2, lon: 5 }];
+  const valk = at(1, 'Van der Valk Hotel Voorbeeld', 52.055, { brand: 'Van der Valk', stars: '4' });
+  const city = at(2, 'Stadshotel', 52.203);
+  assert.equal(valk.kind, 'hotel');
+  valk.access = accessSignals(valk, junctions, stations);
+  city.access = accessSignals(city, junctions, stations);
+  assert.deepEqual(valk.access, ['Snelweg vlakbij']);
+  assert.deepEqual(city.access, ['Station op loopafstand']);
+  assert.ok(businessScore(valk, 'car') > businessScore(city, 'car'));
+  assert.ok(businessScore({ ...city, stars: 4 }, 'transit') > businessScore({ ...valk }, 'transit'));
+  const room = at(3, 'Zalenhotel', 52.5, { conference_centre: 'yes' });
+  assert.deepEqual(accessSignals(room, [], []), ['Vergaderzalen']);
+});
+
+test('zakelijk: ketens en hotels zonder cijfer mogen, slecht beoordeeld niet', () => {
+  const filters = new Set(['topRated', 'noChains']), now = new Date();
+  const ok = v => passesFilters({ kind: 'hotel', ...v }, filters, now, { business: true });
+  assert.equal(ok({ chain: true }), true);
+  assert.equal(ok({ rating: 50, reviews: 40 }), false);
+  assert.equal(ok({ rating: 82, reviews: 40 }), true);
+  assert.equal(passesFilters({ kind: 'hotel', chain: true }, filters, now), false); // andere gelegenheden: ongewijzigd
+  assert.equal(decodeState('o=business').occasion, 'business');
+});

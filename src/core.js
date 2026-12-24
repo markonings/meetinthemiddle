@@ -6,7 +6,9 @@ export const VENUE_TYPES = {
   bar:        { label: 'Bar',        amenity: 'bar' },
   pub:        { label: 'Kroeg',      amenity: 'pub' },
   biergarten: { label: 'Biertuin',   amenity: 'biergarten' },
-  ice_cream:  { label: 'IJssalon',   amenity: 'ice_cream' }
+  ice_cream:  { label: 'IJssalon',   amenity: 'ice_cream' },
+  conference: { label: 'Congrescentrum', amenity: 'conference_centre' },
+  hotel:      { label: 'Hotel',      amenity: 'hotel' } // in OSM: tourism=hotel, zie normalizeVenue
 };
 
 /** Gelegenheid in plaats van OSM-typen: één keuze, logische set plekken. */
@@ -15,7 +17,8 @@ export const OCCASIONS = {
   food:     { label: 'Lunch of diner', types: ['restaurant', 'cafe'],       eet: /./ },
   drinks:   { label: 'Borrel',         types: ['bar', 'pub', 'biergarten'], eet: /tapas|wine|wijn|beer|bier|grand caf|eetcaf|bistro/i },
   kids:     { label: 'Met kinderen',   types: ['restaurant', 'cafe', 'biergarten', 'ice_cream'], eet: /./, kids: true },
-  icecream: { label: 'IJsje',          types: ['ice_cream'],                eet: /ice|ijs|gelato/i }
+  icecream: { label: 'IJsje',          types: ['ice_cream'],                eet: /ice|ijs|gelato/i },
+  business: { label: 'Zakelijk',       types: ['hotel', 'conference'],       eet: /hotel|congres|conferen|vergader/i, business: true, title: 'Zakelijke plekken' }
 };
 
 /** Eet.nu-categorieën die we nooit voorstellen voor een afspraak. */
@@ -252,7 +255,10 @@ export function normalizeVenue(el) {
   return {
     id: `${el.type}/${el.id}`,
     name: t.name,
-    kind: t.amenity,
+    kind: t.amenity || t.tourism,
+    hotel: t.tourism === 'hotel',
+    stars: parseInt(t.stars, 10) || 0,
+    meetingRooms: t.amenity === 'conference_centre' || t.conference_centre === 'yes' || /congres|conferen|vergader/i.test(t.name),
     lat, lon,
     cuisine: cuisine ? cuisine.split(';').map(c => c.trim().replace(/_/g, ' ')).slice(0, 3).join(', ') : '',
     address: [street, t['addr:city']].filter(Boolean).join(', '),
@@ -390,7 +396,41 @@ export function kidSignals(v, playgrounds = [], petZoos = [], eetKids = new Set(
   return out;
 }
 
-export function passesFilters(v, filters, moment, { kids = false, relaxRating = false } = {}) {
+const JUNCTION_NEAR = 2500, STATION_NEAR = 1000; // meter, hemelsbreed
+/** Kenmerken die tellen voor een zakelijke afspraak: vergaderzalen en bereikbaarheid. */
+export function accessSignals(v, junctions = [], stations = []) {
+  const out = [];
+  if (v.meetingRooms) out.push('Vergaderzalen');
+  if (junctions.some(p => haversine(p, v) <= JUNCTION_NEAR)) out.push('Snelweg vlakbij');
+  if (stations.some(p => haversine(p, v) <= STATION_NEAR)) out.push('Station op loopafstand');
+  return out;
+}
+
+/** Hotels die zich op vergaderen richten; een duwtje, geen voorwaarde. */
+const MEETING_HOTELS = /van der valk|postillion|bilderberg|novotel|fletcher/i;
+
+/** Geschiktheid voor een zakelijke afspraak, 0 tot 10. Bereikbaarheid hangt af van het vervoer. */
+export function businessScore(v, mode) {
+  const has = x => v.access?.includes(x);
+  let s = 2;
+  if (has('Snelweg vlakbij')) s += mode === 'car' ? 3 : 0;
+  if (has('Station op loopafstand')) s += mode === 'transit' ? 3 : 1;
+  if (has('Vergaderzalen')) s += 2;
+  if (MEETING_HOTELS.test(v.name)) s += 1.5;
+  if (v.stars >= 4) s += 1;
+  else if (v.stars && v.stars < 3) s -= 1.5;
+  if (v.website) s += 0.5;
+  const adj = adjustedRating(v);
+  if (adj != null) s += (adj - TOP_RATED_MIN) / 15;
+  return Math.max(0, Math.min(10, Math.round(s * 10) / 10));
+}
+
+export function passesFilters(v, filters, moment, { kids = false, relaxRating = false, business = false } = {}) {
+  if (business) {
+    // Hotels zijn vaak een keten en staan zelden met een cijfer op Eet.nu: alleen echt slechte cijfers vallen af.
+    if (filters.has('topRated') && (adjustedRating(v) ?? 100) < 65) return false;
+    filters = new Set([...filters].filter(f => f !== 'topRated' && f !== 'noChains'));
+  }
   if (filters.has('topRated') && !relaxRating && !((adjustedRating(v) ?? 0) >= TOP_RATED_MIN)) return false;
   if (filters.has('noChains') && v.chain) return false;
   if (filters.has('terrace') && !v.terrace) return false;
