@@ -91,6 +91,29 @@ export function fmtDist(m) {
   return m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(m / 10) * 10} m`;
 }
 
+/** Ruwe snelheid ten opzichte van de auto; alleen om te bepalen waar we gaan zoeken. Op korte afstand scheelt fietsen minder. */
+const speed = (mode, dist) => (mode === 'bike' ? (dist < 15000 ? 0.45 : 0.2) : mode === 'transit' ? 0.7 : 1);
+
+/** Welk deel van de route (in autotijd) persoon A aflegt als beiden even lang onderweg zijn. */
+export function splitFraction(modeA, modeB, dist) {
+  const a = speed(modeA, dist), b = speed(modeB, dist);
+  return a / (a + b);
+}
+
+/** Punt met de kortste langste reis bij verschillende vervoermiddelen, hemelsbreed geschat. */
+export function weightedCenter(points, modes) {
+  const spread = maxSpread(points);
+  const worst = c => Math.max(...points.map((p, i) => haversine(c, p) / speed(modes[i], spread)));
+  let best = centroid(points), cost = worst(best);
+  for (let step = 1; step > 0.001;) {
+    const next = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
+      .map(([y, x]) => ({ lat: best.lat + y * step, lon: best.lon + x * step }))
+      .map(c => ({ c, w: worst(c) })).sort((x, y) => x.w - y.w)[0];
+    if (next.w < cost) { best = next.c; cost = next.w; } else step /= 2;
+  }
+  return best;
+}
+
 export function centroid(points) {
   const n = points.length;
   return { lat: points.reduce((s, p) => s + p.lat, 0) / n, lon: points.reduce((s, p) => s + p.lon, 0) / n };
@@ -110,15 +133,15 @@ export function fmtMin(min) {
 }
 
 /**
- * Punt op de route waar de helft van de reistijd verstreken is.
+ * Punt op de route waar een deel (standaard de helft) van de reistijd verstreken is.
  * coords: [[lon, lat], ...] (GeoJSON), durations: seconden per segment (lengte coords - 1).
  */
-export function timeMidpoint(coords, durations) {
+export function timeMidpoint(coords, durations, fraction = 0.5) {
   if (!coords?.length) return null;
   if (coords.length === 1 || !durations?.length) return { lat: coords[0][1], lon: coords[0][0] };
   const total = durations.reduce((s, d) => s + d, 0);
   if (!total) return { lat: coords[0][1], lon: coords[0][0] };
-  const half = total / 2;
+  const half = total * fraction;
   let elapsed = 0;
   for (let i = 0; i < durations.length; i++) {
     const d = durations[i];
@@ -438,12 +461,12 @@ const MEETING_HOTELS = /van der valk|postillion|bilderberg|novotel|fletcher/i;
 
 const isMeetingPlace = v => ['hotel', 'conference_centre'].includes(v.kind);
 
-/** Geschiktheid voor een zakelijke afspraak, 0 tot 10. Bereikbaarheid hangt af van het vervoer. */
-export function businessScore(v, mode) {
+/** Geschiktheid voor een zakelijke afspraak, 0 tot 10. Bereikbaarheid hangt af van ieders vervoer. */
+export function businessScore(v, modes) {
   const has = x => v.access?.includes(x);
   let s = isMeetingPlace(v) ? 3 : 2;
-  if (has('Snelweg vlakbij')) s += mode === 'car' ? 3 : 0;
-  if (has('Station op loopafstand')) s += mode === 'transit' ? 3 : 1;
+  if (has('Snelweg vlakbij')) s += modes.includes('car') ? 3 : 0;
+  if (has('Station op loopafstand')) s += modes.includes('transit') ? 3 : 1;
   if (has('Vergaderzalen')) s += 2;
   if (MEETING_HOTELS.test(v.name)) s += 1.5;
   if (v.stars >= 4) s += 1;
@@ -564,7 +587,8 @@ function parseLoc(v) {
 export function encodeState(s) {
   const p = new URLSearchParams();
   s.persons.forEach(l => p.append('p', l ? fmtLoc(l) : ''));
-  p.set('m', s.mode);
+  // Reist iedereen hetzelfde, dan één waarde (zoals in oude links); anders één per persoon.
+  p.set('m', new Set(s.modes).size === 1 ? s.modes[0] : s.modes.join(','));
   p.set('o', s.occasion);
   if (s.who) p.set('c', s.who);
   if (s.filters.size) p.set('f', [...s.filters].join(','));
@@ -581,10 +605,11 @@ export function decodeState(hash) {
   if (!persons.length && (p.has('a') || p.has('b'))) persons = [parseLoc(p.get('a')), parseLoc(p.get('b'))]; // oude links
   while (persons.length < 2) persons.push(null);
   const when = p.get('w');
+  const m = (p.get('m') || '').split(',').map(x => (Object.hasOwn(MODES, x) ? x : null));
   const [oldWhat, oldWho] = OLD_OCCASIONS[p.get('o')] || [];
   return {
     persons,
-    mode: p.get('m') in MODES ? p.get('m') : null,
+    modes: m.some(Boolean) ? persons.map((_, i) => (m.length === 1 ? m[0] : m[i]) || 'car') : null,
     occasion: oldWhat || (p.get('o') in OCCASIONS ? p.get('o') : null),
     who: oldWho || (p.get('c') in COMPANY ? p.get('c') : null),
     filters: p.has('f') ? new Set((p.get('f') || '').split(',').filter(x => x in EXTRA_FILTERS)) : null,

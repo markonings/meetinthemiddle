@@ -1,6 +1,6 @@
 import {
   VENUE_TYPES, OCCASIONS, COMPANY, composeOccasion, EXTRA_FILTERS, MODES, PERSON_COLORS, MAX_PERSONS, FAIR_THRESHOLD_MIN,
-  haversine, centroid, maxSpread, fmtDist, fmtMin, timeMidpoint, transitHub, decodePolyline,
+  haversine, centroid, splitFraction, weightedCenter, maxSpread, fmtDist, fmtMin, timeMidpoint, transitHub, decodePolyline,
   isOpenAt, qualityScore, kidSignals, accessSignals, businessScore, passesFilters, fairness, rankTowns, recommendScore, sortVenues, normalizeVenue,
   buildIcs, encodeState, decodeState, mergeSources, arcPoints, adjustedRating, fmtGrade, EET_EXCLUDE
 } from './core.js';
@@ -18,7 +18,7 @@ const LETTERS = 'ABCDEF';
 /* ── Toestand ── */
 const state = {
   persons: [null, null],   // { lat, lon, label }
-  mode: 'car',
+  modes: ['car', 'car'],   // vervoer per persoon, zelfde volgorde als persons
   occasion: 'dinner',
   who: null,               // met wie: zakelijk, kids, zonder kids, of geen voorkeur
   whenTouched: false,      // zelf een tijdstip gekozen? Dan passen we het niet meer aan
@@ -44,8 +44,12 @@ const short = l => (l?.label || '').split(',')[0];
 const personName = i => short(state.persons[i]) || `Persoon ${LETTERS[i]}`;
 const occasion = () => composeOccasion(state.occasion, state.who);
 const occasionTitle = () => occasion().title;
+const mixed = () => new Set(state.modes).size > 1;
+const anyTransit = () => state.modes.includes('transit');
+/** Namen van de gebruikte vervoermiddelen: "Auto" of "Auto en OV". */
+const modesLabel = () => Object.keys(MODES).filter(m => state.modes.includes(m)).map((m, i) => (i && m !== 'transit' ? MODES[m].label.toLowerCase() : MODES[m].label)).join(' en ').replace(/ en (?=.* en )/, ', ');
 // Met OV moet je de zaak lopend kunnen bereiken, dus dan blijft het zoekgebied klein.
-const searchRadii = () => (occasion().business && state.mode !== 'transit' ? BUSINESS_RADII : VENUE_RADII);
+const searchRadii = () => (occasion().business && !anyTransit() ? BUSINESS_RADII : VENUE_RADII);
 /** "in Zwolle", of "bij Zwolle" als het zoekgebied ruimer is dan de plaats zelf. */
 const whereText = () => `${occasion().business ? 'bij' : 'in'} ${state.town.name}`;
 
@@ -162,18 +166,23 @@ function drawLine(coordsLatLon, color, dashed = false) {
 }
 
 /** Een boog van ieders vertrekpunt naar het midden; de lijn groeit bij het tekenen. */
-function drawArcs(target) {
+/** Bogen naar het midden; wie een echte OV-reis heeft, krijgt die route in plaats van een boog. */
+function drawArcs(target, include = () => true) {
   state.persons.forEach((p, i) => {
+    if (!include(i)) return;
+    if (drawItinerary(target.itineraries?.[i], PERSON_COLORS[i])) return;
     const line = L.polyline(arcPoints(p, target), { color: PERSON_COLORS[i], weight: 6, noClip: true, smoothFactor: 0, className: 'arc', interactive: false }).addTo(layers.routes);
     line.getElement()?.setAttribute('pathLength', '1');
   });
 }
 
+/** Tekent een OV-reis; false als de dienst geen lijn meelevert. */
 function drawItinerary(it, color) {
-  for (const leg of it?.legs || []) {
-    if (!leg.legGeometry?.points) continue;
+  const legs = (it?.legs || []).filter(leg => leg.legGeometry?.points);
+  for (const leg of legs) {
     drawLine(decodePolyline(leg.legGeometry.points, leg.legGeometry.precision ?? 6), color, leg.mode === 'WALK');
   }
+  return legs.length > 0;
 }
 
 /* ── Status en meldingen ── */
@@ -216,6 +225,20 @@ function link(cls, text, href) {
 }
 
 /* ── Personen ── */
+/** Vervoerkeuze van één persoon, onder het vertrekpunt. */
+function modePicker(i) {
+  const box = el('div', 'modes');
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', `Vervoer van persoon ${LETTERS[i]}`);
+  toggleGroup(box, Object.entries(MODES), k => k === state.modes[i], k => {
+    if (state.modes[i] === k) return;
+    state.modes[i] = k;
+    box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.key === k)));
+    markStale();
+  });
+  return box;
+}
+
 function renderPersons() {
   $('persons').replaceChildren(...state.persons.map((p, i) => {
     const wrap = el('div', 'person');
@@ -253,10 +276,10 @@ function renderPersons() {
       const rm = el('button', 'icon-btn rm', '×');
       rm.type = 'button'; rm.title = 'Verwijder';
       rm.setAttribute('aria-label', `Verwijder persoon ${LETTERS[i]}`);
-      rm.addEventListener('click', () => { state.persons.splice(i, 1); renderPersons(); drawPeople(); markStale(); });
+      rm.addEventListener('click', () => { state.persons.splice(i, 1); state.modes.splice(i, 1); renderPersons(); drawPeople(); markStale(); });
       row.append(rm);
     }
-    row.append(list);
+    row.append(list, modePicker(i));
     wrap.append(row);
     setupAutocomplete(i, input, list);
     return wrap;
@@ -359,7 +382,6 @@ function toggleGroup(container, entries, isOn, onClick) {
 
 function refreshGroups() {
   const set = (sel, on) => document.querySelectorAll(sel).forEach(b => b.setAttribute('aria-pressed', String(on(b.dataset.key))));
-  set('#modeGroup button', k => k === state.mode);
   set('#occasionGroup button', k => k === state.occasion);
   set('#whoGroup button', k => k === state.who);
   const kidsBtn = document.querySelector('#whoGroup [data-key=kids]');
@@ -377,7 +399,7 @@ function refreshGroups() {
 /** Samenvatting van de zoekopdracht, zichtbaar zodra het formulier is ingeklapt. */
 function refreshTrip() {
   $('tripTitle').textContent = state.persons.map((p, i) => short(p) || `Persoon ${LETTERS[i]}`).join(' en ').replace(/ en (?=.* en )/g, ', ');
-  $('tripSub').textContent = `${MODES[state.mode].label}, ${occasionTitle().toLowerCase()}, ${fmtWhenShort(getWhen())}`;
+  $('tripSub').textContent = `${modesLabel()}, ${occasionTitle().toLowerCase()}, ${fmtWhenShort(getWhen())}`;
 }
 
 function setEditing(on) {
@@ -403,7 +425,7 @@ function pickOccasion(k) {
   if (k === 'cocktails' && state.who === 'kids') { state.who = null; toast('Kidsproof en cocktails gaan niet samen, dus Kidsproof staat nu uit.'); }
   if (!state.whenTouched) {
     suggestTime();
-    if (state.mode === 'transit' && state.town) { markStale(); return; } // OV-tijden hangen af van het tijdstip
+    if (anyTransit() && state.town) { markStale(); return; } // OV-tijden hangen af van het tijdstip
   }
   research();
 }
@@ -418,7 +440,6 @@ function suggestTime() {
 }
 
 function buildControls() {
-  toggleGroup($('modeGroup'), Object.entries(MODES), k => k === state.mode, k => { state.mode = k; markStale(); });
   toggleGroup($('occasionGroup'), Object.entries(OCCASIONS), k => k === state.occasion, pickOccasion);
   toggleGroup($('whoGroup'), Object.entries(COMPANY), k => k === state.who, k => { state.who = state.who === k ? null : k; research(); });
   toggleGroup($('filterGroup'), Object.entries(EXTRA_FILTERS), k => state.filters.has(k), k => {
@@ -450,7 +471,7 @@ const fmtWhen = d => d.toLocaleString('nl-NL', { weekday: 'long', day: 'numeric'
 function onWhenChange() {
   state.whenTouched = true;
   refreshGroups();
-  if (state.mode === 'transit') markStale();           // OV-tijden hangen af van het tijdstip
+  if (anyTransit()) markStale();           // OV-tijden hangen af van het tijdstip
   else if (state.filters.has('openOnly')) research();   // andere set open plekken
   else if (state.venues.length) renderVenues();         // alleen open/dicht verversen
 }
@@ -532,7 +553,10 @@ async function onSubmit(e) {
     const big = towns.filter(t => t.kind === 'city');
     const rest = towns.filter(t => t.kind === 'town').sort((a, b) => a.dist - b.dist);
     const small = towns.filter(t => t.kind === 'village').sort((a, b) => a.dist - b.dist);
-    towns = [...big, ...rest, ...(big.length + rest.length < 4 ? small : [])].slice(0, 12);
+    // Fietst iemand mee met automobilisten of OV-reizigers, dan telt nabijheid zwaarder dan grootte.
+    towns = mixed() && state.modes.includes('bike')
+      ? towns.sort((a, b) => a.dist - b.dist).slice(0, 12)
+      : [...big, ...rest, ...(big.length + rest.length < 4 ? small : [])].slice(0, 12);
     if (seed.station) towns.unshift({ name: seed.name, lat: seed.lat, lon: seed.lon, kind: 'station' });
     if (!towns.length) towns.push({ name: 'Midden op de route', lat: seed.lat, lon: seed.lon, kind: 'route' });
 
@@ -577,11 +601,11 @@ function clearSearch() {
   $('mapHint').hidden = true;
 }
 
-/** Ruw middelpunt: halverwege de reistijd bij twee personen, anders het zwaartepunt. */
+/** Ruw middelpunt: halverwege de reistijd bij twee personen, anders het zwaartepunt. Bij verschillend vervoer dichter bij de langzaamste. */
 async function computeSeed() {
-  const [a, b] = state.persons;
-  if (state.persons.length > 2) return centroid(state.persons);
-  if (state.mode === 'transit') {
+  const [a, b] = state.persons, [ma, mb] = state.modes;
+  if (state.persons.length > 2) return mixed() ? weightedCenter(state.persons, state.modes) : centroid(state.persons);
+  if (!mixed() && ma === 'transit') {
     setStatus('OV-reis tussen jullie plannen…');
     const it = await transitPlan(a, b, getWhen(), true);
     const hub = transitHub(it);
@@ -589,36 +613,50 @@ async function computeSeed() {
     return { ...hub, station: true };
   }
   setStatus('Route tussen jullie berekenen…');
-  const route = await osrmRoute(MODES[state.mode].osrm, a, b);
-  return timeMidpoint(route.coords, route.durations);
+  const route = await osrmRoute(mixed() ? 'car' : MODES[ma].osrm, a, b);
+  return timeMidpoint(route.coords, route.durations, splitFraction(ma, mb, haversine(a, b)));
+}
+
+/** Reistijden in minuten per persoon, elk met het eigen vervoer. OV-reizigers krijgen null. */
+async function roadTimes(points) {
+  const out = state.persons.map(() => null);
+  await Promise.all(Object.keys(MODES).filter(m => m !== 'transit' && state.modes.includes(m)).map(async m => {
+    const who = state.persons.map((_, i) => i).filter(i => state.modes[i] === m);
+    const rows = await osrmTable(MODES[m].osrm, who.map(i => state.persons[i]), points);
+    who.forEach((i, k) => { out[i] = rows[k].map(s => (s == null ? null : Math.round(s / 60))); });
+  }));
+  return out;
 }
 
 /** Reistijd (minuten) van iedere persoon naar elk punt; zet `times` op elk punt. */
 async function addTimesToPoints(points) {
-  if (state.mode !== 'transit') {
-    const rows = await osrmTable(MODES[state.mode].osrm, state.persons, points);
-    points.forEach((pt, j) => { pt.times = rows.map(r => (r[j] == null ? null : Math.round(r[j] / 60))); });
-    return;
-  }
-  // OV: eerst met de auto voorsorteren, dan echte OV-reizen voor de beste vijf plaatsen.
+  const riders = state.persons.map((_, i) => i).filter(i => state.modes[i] === 'transit');
+  // OV is duur om te berekenen: eerst voorsorteren met geschatte tijden, dan echte reizen voor de beste vijf plaatsen.
+  const estimate = riders.length && points.length > 5;
+  const [road, asCar] = await Promise.all([
+    roadTimes(points),
+    estimate ? osrmTable('car', riders.map(i => state.persons[i]), points) : null
+  ]);
+  points.forEach((pt, j) => { pt.times = road.map(r => r?.[j] ?? null); });
+  if (!riders.length) return;
+
   let shortlist = points;
-  if (points.length > 5) {
-    const rows = await osrmTable('car', state.persons, points);
-    shortlist = points
-      .map((pt, j) => ({ pt, max: Math.max(...rows.map(r => r[j] ?? Infinity)) }))
-      .sort((x, y) => x.max - y.max).slice(0, 5).map(x => x.pt);
-    points.forEach(pt => { pt.times = null; });
+  if (estimate) {
+    const worst = j => Math.max(
+      ...asCar.map(r => (r[j] ?? Infinity) / 60 * 1.4), // OV duurt grofweg 1,4 keer zo lang als de auto
+      ...road.filter(Boolean).map(r => r[j] ?? Infinity));
+    shortlist = points.map((pt, j) => ({ pt, max: worst(j) })).sort((x, y) => x.max - y.max).slice(0, 5).map(x => x.pt);
+    points.forEach(pt => { if (!shortlist.includes(pt)) pt.times = null; });
   }
   const when = getWhen();
-  const jobs = shortlist.flatMap(pt => state.persons.map((p, i) => ({ pt, p, i })));
-  const results = await pool(jobs, 4, async ({ pt, p }) => {
-    try { return await transitPlan(p, pt, when, true); } catch { return null; }
+  const jobs = shortlist.flatMap(pt => riders.map(i => ({ pt, i })));
+  const results = await pool(jobs, 4, async ({ pt, i }) => {
+    try { return await transitPlan(state.persons[i], pt, when, true); } catch { return null; }
   });
-  shortlist.forEach(pt => { pt.times = state.persons.map(() => null); pt.itineraries = []; });
-  jobs.forEach((job, k) => {
-    const it = results[k];
-    job.pt.times[job.i] = it ? Math.round(it.duration / 60) : null;
-    job.pt.itineraries[job.i] = it;
+  shortlist.forEach(pt => { pt.itineraries = []; });
+  jobs.forEach(({ pt, i }, k) => {
+    pt.times[i] = results[k] ? Math.round(results[k].duration / 60) : null;
+    pt.itineraries[i] = results[k];
   });
 }
 
@@ -646,8 +684,7 @@ async function loadVenues(town, { fit = false, proposal = null } = {}) {
   drawMid();
   drawTowns();
   layers.routes.clearLayers();
-  if (town.itineraries?.some(Boolean)) town.itineraries.forEach((it, i) => drawItinerary(it, PERSON_COLORS[i]));
-  else drawArcs(town);
+  drawArcs(town);
 
   const when = getWhen();
   const occ = occasion();
@@ -733,22 +770,18 @@ async function gatherVenues(town, radius, occ) {
     out.kids = kidSignals(out, osm.playgrounds, osm.petZoos, kidIds, funIds);
     out.access = occ.business ? accessSignals(out, osm.junctions, osm.stations) : [];
     if (occ.business && out.kind !== 'conference_centre' && (out.hotel || hotelName(out))) out.kind = 'hotel';
-    out.quality = occ.business ? businessScore(out, state.mode) : qualityScore(out, density);
+    out.quality = occ.business ? businessScore(out, state.modes) : qualityScore(out, density);
     if ((occ.what === 'cocktails' && out.cocktails) || (occ.what === 'breakfast' && out.breakfast)) out.quality += 2;
     return out;
   });
 }
 
 async function addVenueTimes(venues, town) {
-  let perPerson;
-  if (state.mode === 'transit') {
-    // OV naar het centrum van de plaats, plus lopen naar de zaak.
-    const [walk] = await osrmTable('foot', [town], venues);
-    perPerson = state.persons.map((_, i) => walk.map(s => (s == null || town.times[i] == null ? null : town.times[i] + Math.round(s / 60))));
-  } else {
-    const rows = await osrmTable(MODES[state.mode].osrm, state.persons, venues);
-    perPerson = rows.map(r => r.map(s => (s == null ? null : Math.round(s / 60))));
-  }
+  // OV-reizigers: naar het centrum van de plaats, plus lopen naar de zaak.
+  const [road, walk] = await Promise.all([roadTimes(venues), anyTransit() ? osrmTable('foot', [town], venues).then(r => r[0]) : null]);
+  const perPerson = state.persons.map((_, i) => (state.modes[i] === 'transit'
+    ? walk.map(s => (s == null || town.times[i] == null ? null : town.times[i] + Math.round(s / 60)))
+    : road[i]));
   venues.forEach((v, j) => {
     v.times = perPerson.map(r => r[j]);
     v.fair = fairness(v.times);
@@ -809,11 +842,13 @@ function renderBalance() {
     const row = el('div', 'bal-row');
     row.style.setProperty('--c', PERSON_COLORS[i]);
     row.style.setProperty('--w', m == null ? '0%' : `${Math.max(8, (m / max) * 100)}%`);
-    row.append(el('span', 'bal-name', personName(i)), Object.assign(el('span', 'bal-track'), { innerHTML: '<span class="bal-bar"></span>' }), el('span', 'bal-time', fmtMin(m)));
+    const name = el('span', 'bal-name');
+    name.append(icon(state.modes[i]), el('span', 'sr-only', `${MODES[state.modes[i]].label}, `), personName(i));
+    row.append(name, Object.assign(el('span', 'bal-track'), { innerHTML: '<span class="bal-bar"></span>' }), el('span', 'bal-time', fmtMin(m)));
     rows.append(row);
   });
   box.append(rows);
-  const notes = [MODES[state.mode].label + (state.mode === 'transit' ? `, aankomst ${$('whenTime').value}` : '')];
+  const notes = [modesLabel() + (anyTransit() ? `, aankomst ${$('whenTime').value}` : '')];
   if (state.skipped.length) notes.push(`niets gevonden in ${state.skipped.join(' en ')}`);
   if (state.usedRadius > searchRadii()[0]) notes.push(`zoekgebied vergroot tot ${fmtDist(state.usedRadius)}`);
   if (state.relaxed) notes.push('weinig goed beoordeelde plekken, dus ook plekken zonder beoordeling');
@@ -1010,27 +1045,28 @@ async function selectVenue(id, { scroll = false } = {}) {
   }
   venueMarkers.get(id)?.mk.bindPopup(pop, { autoPan: false, offset: [0, -18], ...(desktop.matches ? {} : { maxWidth: map.getSize().x - 180, maxHeight: map.getSize().y / 2 - 35 }) }).openPopup();
 
-  // Auto/fiets: laat ieders route naar deze plek zien.
-  if (state.mode !== 'transit') {
+  // Auto/fiets: laat ieders route naar deze plek zien. Wie met OV reist, houdt de route naar de plaats.
+  if (state.modes.some(m => m !== 'transit')) {
     const token = ++selectToken;
     try {
-      const profile = MODES[state.mode].osrm;
-      const routes = await Promise.all(state.persons.map(p => osrmRoute(profile, p, v)));
+      const routes = await Promise.all(state.persons.map((p, i) => (state.modes[i] === 'transit' ? null : osrmRoute(MODES[state.modes[i]].osrm, p, v))));
       if (token !== selectToken) return;
       layers.routes.clearLayers();
-      routes.forEach((r, i) => drawLine(r.coords.map(([lon, lat]) => [lat, lon]), PERSON_COLORS[i]));
+      drawArcs(state.town, i => !routes[i]);
+      routes.forEach((r, i) => { if (r) drawLine(r.coords.map(([lon, lat]) => [lat, lon]), PERSON_COLORS[i]); });
     } catch (err) { console.warn(err); }
   }
 }
 
 /* ── Delen, uitnodigen, agenda ── */
 function gmapsUrl(v) {
-  const p = new URLSearchParams({ api: '1', destination: `${v.lat},${v.lon}`, travelmode: MODES[state.mode].gmaps });
+  const p = new URLSearchParams({ api: '1', destination: `${v.lat},${v.lon}` });
+  if (!mixed()) p.set('travelmode', MODES[state.modes[0]].gmaps); // anders kiest de ontvanger zelf
   return `https://www.google.com/maps/dir/?${p}`;
 }
 
 function currentHash(extra = {}) {
-  return encodeState({ persons: state.persons, mode: state.mode, occasion: state.occasion, who: state.who, filters: state.filters, when: whenString(), invite: false, town: state.town, venue: state.venues.find(v => v.proposed), ...extra });
+  return encodeState({ persons: state.persons, modes: state.modes, occasion: state.occasion, who: state.who, filters: state.filters, when: whenString(), invite: false, town: state.town, venue: state.venues.find(v => v.proposed), ...extra });
 }
 function saveHash(link) {
   const extra = link?.town ? { town: { ...link.town, name: link.town.label }, venue: link.venue && { ...link.venue, name: link.venue.label } } : {};
@@ -1052,7 +1088,7 @@ async function share({ title, text, url }) {
 }
 
 function timesLine(v) {
-  return (v.times || []).map((t, k) => `${personName(k)}: ${fmtMin(t)}`).join('\n');
+  return (v.times || []).map((t, k) => `${personName(k)}${mixed() ? ` (${MODES[state.modes[k]].label.toLowerCase().replace('ov', 'OV')})` : ''}: ${fmtMin(t)}`).join('\n');
 }
 
 function shareVenue(v) {
@@ -1061,7 +1097,7 @@ function shareVenue(v) {
     v.address,
     fmtWhen(getWhen()),
     '',
-    `Reistijd (${MODES[state.mode].label.toLowerCase()}):`,
+    mixed() ? 'Reistijd:' : `Reistijd (${modesLabel().toLowerCase().replace('ov', 'OV')}):`,
     timesLine(v),
     '',
     `Route: ${gmapsUrl(v)}`
@@ -1081,8 +1117,10 @@ function invite() {
   const me = state.persons[0];
   if (!me) { formError('Vul eerst je eigen plaats in, dan maken we de uitnodiging.'); $('addr0').focus(); return; }
   const persons = [...state.persons.filter(Boolean), null];
-  const text = `Zullen we afspreken, ergens halverwege? Ik kom uit ${short(me)}. Vul via deze link je eigen plaats in, dan zie je meteen waar we kunnen afspreken.`;
-  share({ title: 'Afspreken in het midden', text, url: appUrl(currentHash({ persons, invite: true, town: null, venue: null })) });
+  const own = state.modes.filter((_, i) => state.persons[i]);
+  const modes = [...own, own[0]]; // de ander kan het eigen vervoer nog kiezen
+  const text = `Zullen we afspreken, ergens halverwege? Ik kom uit ${short(me)}. Vul via deze link in waar je vandaan komt en hoe je reist, dan zie je meteen waar we kunnen afspreken.`;
+  share({ title: 'Afspreken in het midden', text, url: appUrl(currentHash({ persons, modes, invite: true, town: null, venue: null })) });
 }
 
 function downloadIcs(v) {
@@ -1104,12 +1142,12 @@ function downloadIcs(v) {
 /* ── Opstarten ── */
 function applyHash() {
   const s = decodeState(location.hash);
-  if (s.mode) state.mode = s.mode;
   if (s.occasion) { state.occasion = s.occasion; suggestTime(); }
   if (!(s.who === 'kids' && state.occasion === 'cocktails')) state.who = s.who;
   if (s.filters) state.filters = s.filters;
   if (s.when) { state.whenTouched = true; const [d, t] = s.when.split('T'); $('whenDate').value = d; $('whenTime').value = t; }
-  if (s.persons.some(Boolean)) state.persons = s.persons;
+  if (s.persons.some(Boolean)) { state.persons = s.persons; state.modes = s.persons.map(() => 'car'); }
+  if (s.modes) state.modes = s.modes.slice(0, state.persons.length);
   state.invite = s.invite;
   if (s.town && !s.invite) state.link = { town: s.town, venue: s.venue };
   renderPersons();
@@ -1117,7 +1155,7 @@ function applyHash() {
   drawPeople();
   if (s.invite) {
     const from = state.persons.filter(Boolean).map(short).join(', ');
-    $('inviteBanner').textContent = `Je bent uitgenodigd om af te spreken${from ? ` met iemand uit ${from}` : ''}. Vul je eigen plaats in en klik op zoeken.`;
+    $('inviteBanner').textContent = `Je bent uitgenodigd om af te spreken${from ? ` met iemand uit ${from}` : ''}. Vul je eigen plaats in, kies hoe je reist en klik op zoeken.`;
     $('inviteBanner').hidden = false;
     $('intro').hidden = true;
     setTimeout(() => $(`addr${state.persons.findIndex(p => !p)}`)?.focus(), 300);
@@ -1131,6 +1169,7 @@ $('searchForm').addEventListener('submit', e => { state.link = null; onSubmit(e)
 $('addPerson').addEventListener('click', () => {
   if (state.persons.length >= MAX_PERSONS) return;
   state.persons.push(null);
+  state.modes.push(state.modes.at(-1));
   renderPersons();
   $(`addr${state.persons.length - 1}`).focus();
 });
@@ -1141,6 +1180,7 @@ $('exampleBtn').addEventListener('click', () => {
     { lat: 53.2194, lon: 6.5665, label: 'Groningen' },
     { lat: 51.9244, lon: 4.4777, label: 'Rotterdam' }
   ];
+  state.modes = state.modes.slice(0, 2);
   renderPersons();
   drawPeople();
   onSubmit();

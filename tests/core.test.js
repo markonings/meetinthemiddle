@@ -125,13 +125,13 @@ test('buildIcs maakt een geldig agenda-item', () => {
 test('zoekopdracht in de URL heen en terug, ook oude links', () => {
   const s = {
     persons: [{ lat: 53.2194, lon: 6.5665, label: 'Groningen, Nederland' }, { lat: 50.8514, lon: 5.691, label: 'Maastricht' }, null],
-    mode: 'transit', occasion: 'lunch', who: 'kids', filters: new Set(['terrace']), when: '2026-12-27T19:00', invite: true
+    modes: ['transit', 'transit', 'transit'], occasion: 'lunch', who: 'kids', filters: new Set(['terrace']), when: '2026-12-27T19:00', invite: true
   };
   const back = decodeState('#' + encodeState(s));
   assert.equal(back.persons.length, 3);
   assert.equal(back.persons[0].label, 'Groningen, Nederland');
   assert.equal(back.persons[2], null);
-  assert.equal(back.mode, 'transit');
+  assert.deepEqual(back.modes, ['transit', 'transit', 'transit']);
   assert.equal(back.occasion, 'lunch'); assert.equal(back.who, 'kids');
   assert.deepEqual([...back.filters], ['terrace']);
   assert.equal(back.when, '2026-12-27T19:00');
@@ -139,7 +139,7 @@ test('zoekopdracht in de URL heen en terug, ook oude links', () => {
   const old = decodeState('#a=52.1,5.1,Utrecht&b=51.9,4.5,Rotterdam&m=car');
   assert.equal(old.persons[1].label, 'Rotterdam');
   const bad = decodeState('#p=999,1,x&m=raket&o=casino');
-  assert.equal(bad.persons[0], null); assert.equal(bad.mode, null); assert.equal(bad.occasion, null); assert.equal(bad.filters, null);
+  assert.equal(bad.persons[0], null); assert.equal(bad.modes, null); assert.equal(bad.occasion, null); assert.equal(bad.filters, null);
 });
 
 test('normalizeVenue en filters', () => {
@@ -182,8 +182,8 @@ test('zakelijk: hotel bij de afrit wint met de auto, hotel bij het station met O
   city.access = accessSignals(city, junctions, stations);
   assert.deepEqual(valk.access, ['Snelweg vlakbij']);
   assert.deepEqual(city.access, ['Station op loopafstand']);
-  assert.ok(businessScore(valk, 'car') > businessScore(city, 'car'));
-  assert.ok(businessScore({ ...city, stars: 4 }, 'transit') > businessScore({ ...valk }, 'transit'));
+  assert.ok(businessScore(valk, ['car']) > businessScore(city, ['car']));
+  assert.ok(businessScore({ ...city, stars: 4 }, ['transit']) > businessScore({ ...valk }, ['transit']));
   const room = at(3, 'Zalenhotel', 52.5, { conference_centre: 'yes' });
   assert.deepEqual(accessSignals(room, [], []), ['Vergaderzalen']);
 });
@@ -258,9 +258,41 @@ test('sortVenues: een zaak die dan dicht is komt nooit bovenaan', () => {
 });
 
 test('deellink bewaart plaats en voorgestelde zaak', () => {
-  const s = { persons: [null, null], mode: 'car', occasion: 'dinner', filters: new Set(), when: '', town: { name: 'Zwolle', lat: 52.5, lon: 6.1 }, venue: { name: 'Café A, B & C', lat: 52.51, lon: 6.11 } };
+  const s = { persons: [null, null], modes: ['car', 'car'], occasion: 'dinner', filters: new Set(), when: '', town: { name: 'Zwolle', lat: 52.5, lon: 6.1 }, venue: { name: 'Café A, B & C', lat: 52.51, lon: 6.11 } };
   const back = decodeState(encodeState(s));
   assert.deepEqual([back.town.label, back.town.lat], ['Zwolle', 52.5]);
   assert.deepEqual([back.venue.label, back.venue.lon], ['Café A, B & C', 6.11]);
   assert.equal(decodeState('o=dinner').town, null);
+});
+
+test('vervoer per persoon: in de link, ook bij oude en kapotte links', () => {
+  const p = [{ lat: 53.2, lon: 6.5, label: 'A' }, { lat: 51.9, lon: 4.4, label: 'B' }];
+  const s = { persons: p, modes: ['car', 'transit'], occasion: 'dinner', filters: new Set(), when: '' };
+  assert.deepEqual(decodeState(encodeState(s)).modes, ['car', 'transit']);
+  assert.match(encodeState({ ...s, modes: ['bike', 'bike'] }), /m=bike&/);
+  assert.deepEqual(decodeState('#p=53,6,A&p=52,5,B&p=51,5,C&m=transit').modes, ['transit', 'transit', 'transit']);
+  assert.deepEqual(decodeState('#p=53,6,A&p=52,5,B&p=51,5,C&m=bike,raket').modes, ['bike', 'car', 'car']);
+  assert.deepEqual(decodeState('#p=53,6,A&p=52,5,B&m=constructor').modes, null);
+});
+
+test('middelpunt schuift naar wie langzamer reist', async () => {
+  const { splitFraction, weightedCenter, haversine } = await import('../src/core.js');
+  assert.equal(splitFraction('car', 'car', 100000), 0.5);
+  assert.equal(splitFraction('transit', 'transit', 100000), 0.5);
+  assert.ok(splitFraction('bike', 'car', 100000) < 0.2);
+  assert.ok(splitFraction('car', 'transit', 100000) > 0.5);
+  assert.deepEqual(timeMidpoint([[0, 0], [10, 0]], [100], 0.2), { lat: 0, lon: 2 });
+  const pts = [{ lat: 52, lon: 5 }, { lat: 52, lon: 6 }, { lat: 52.6, lon: 5.5 }];
+  const same = weightedCenter(pts, ['car', 'car', 'car']);
+  const d = pts.map(p => haversine(same, p));
+  assert.ok(Math.max(...d) - Math.min(...d) < 1500);
+  const c = weightedCenter(pts, ['bike', 'car', 'car']);
+  assert.ok(haversine(c, pts[0]) < haversine(c, pts[1]) / 3);
+});
+
+test('zakelijk: afrit telt voor de automobilist, station voor de OV-reiziger', async () => {
+  const { businessScore } = await import('../src/core.js');
+  const v = { kind: 'hotel', name: 'x', access: ['Snelweg vlakbij', 'Station op loopafstand'] };
+  assert.ok(businessScore(v, ['car', 'transit']) > businessScore(v, ['car', 'car']));
+  assert.ok(businessScore(v, ['car', 'transit']) > businessScore(v, ['transit', 'transit']));
 });
