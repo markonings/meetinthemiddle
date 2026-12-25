@@ -55,6 +55,8 @@ Tests voor de rekenlogica (middelpunt, plaatskeuze, kwaliteit, kindvriendelijk, 
 node --test
 ```
 
+Draai `npm run versie` voor elke commit die `index.html`, `style.css` of `src/` wijzigt. Dat zet een nieuw versienummer achter de bestanden, zodat bezoekers na een update niet met oude bestanden uit hun cache blijven zitten. De tests falen als je het vergeet.
+
 ## Structuur
 
 - `index.html`: opmaak van de pagina

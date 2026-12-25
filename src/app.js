@@ -3,8 +3,8 @@ import {
   haversine, centroid, splitFraction, weightedCenter, maxSpread, fmtDist, fmtMin, timeMidpoint, transitHub, decodePolyline,
   isOpenAt, qualityScore, kidSignals, accessSignals, businessScore, passesFilters, fairness, rankTowns, recommendScore, sortVenues, normalizeVenue,
   buildIcs, encodeState, decodeState, mergeSources, arcPoints, adjustedRating, fmtGrade, isTakeaway, kidScore
-} from './core.js';
-import { ServiceError, geocode, reverseGeocode, osrmRoute, osrmTable, transitPlan, fetchVenues, fetchBusiness, fetchTowns, fetchEetnu, pool } from './api.js';
+} from './core.js?v=9d62fd55';
+import { ServiceError, geocode, reverseGeocode, osrmRoute, osrmTable, transitPlan, fetchVenues, fetchBusiness, fetchTowns, fetchEetnu, pool } from './api.js?v=9d62fd55';
 
 const L = window.L;
 const $ = id => document.getElementById(id);
@@ -1259,4 +1259,17 @@ $('moreBtn').addEventListener('click', () => { state.shown += PAGE_SIZE; renderV
 $('shareTop3').addEventListener('click', shareTop3);
 $('shareSearchBtn').addEventListener('click', () => share({ title: 'Meet in the Middle', text: 'Waar spreken we af? Hier zie je de opties halverwege:', url: appUrl(currentHash()) }));
 
+/** Komt deze pagina uit de cache terwijl er een nieuwere is? Dan één keer verversen, zolang er nog niets is ingevuld. */
+async function checkVersion() {
+  const own = document.documentElement.dataset.versie;
+  const fresh = () => state.busy || state.persons.every(p => !p) && ![...document.querySelectorAll('.field input')].some(i => i.value);
+  try {
+    const html = await (await fetch(location.pathname, { cache: 'no-cache' })).text();
+    const latest = /data-versie="([0-9a-f]{8})"/.exec(html)?.[1];
+    if (!latest || latest === own || sessionStorage.getItem('ververst') === latest || !fresh()) return;
+    sessionStorage.setItem('ververst', latest); // nooit in een lus
+    location.reload();
+  } catch { /* geen verbinding of opslag: gewoon doorgaan */ }
+}
+checkVersion();
 if (applyHash()) onSubmit();
