@@ -1,7 +1,7 @@
 import {
   VENUE_TYPES, OCCASIONS, COMPANY, composeOccasion, EXTRA_FILTERS, MODES, PERSON_COLORS, MAX_PERSONS, FAIR_THRESHOLD_MIN,
   haversine, centroid, maxSpread, fmtDist, fmtMin, timeMidpoint, transitHub, decodePolyline,
-  isOpenAt, qualityScore, kidSignals, accessSignals, businessScore, passesFilters, fairness, rankTowns, recommendScore, sortVenues,
+  isOpenAt, qualityScore, kidSignals, accessSignals, businessScore, passesFilters, fairness, rankTowns, recommendScore, sortVenues, normalizeVenue,
   buildIcs, encodeState, decodeState, mergeSources, arcPoints, adjustedRating, fmtGrade, EET_EXCLUDE
 } from './core.js';
 import { geocode, reverseGeocode, osrmRoute, osrmTable, transitPlan, fetchVenues, fetchBusiness, fetchTowns, fetchEetnu, pool } from './api.js';
@@ -22,6 +22,9 @@ const state = {
   occasion: 'dinner',
   who: null,               // met wie: zakelijk, kids, zonder kids, of geen voorkeur
   whenTouched: false,      // zelf een tijdstip gekozen? Dan passen we het niet meer aan
+  link: null,              // plaats en zaak uit een deellink, voor de eerste zoekopdracht
+  skipped: [],             // plaatsen waar niets te vinden was
+  stale: false,            // vertrekpunt of vervoer gewijzigd tijdens het zoeken
   again: false,            // keuze gewijzigd tijdens het zoeken: daarna opnieuw zoeken
   filters: new Set(['topRated', 'noChains']),
   relaxed: false,          // te weinig goed beoordeelde plekken: ook onbeoordeelde tonen
@@ -116,7 +119,7 @@ function drawPeople({ fit = true } = {}) {
     if (!p) return;
     pts.push([p.lat, p.lon]);
     L.marker([p.lat, p.lon], { icon: pin('pin-person', LETTERS[i], 30, `background:${PERSON_COLORS[i]}`), title: personName(i), zIndexOffset: 500 })
-      .bindTooltip(p.label).addTo(layers.people);
+      .bindTooltip(esc(p.label)).addTo(layers.people);
   });
   if (!fit) return;
   if (pts.length >= 2) fitMap(pts);
@@ -143,7 +146,7 @@ function drawMid() {
     icon: L.divIcon({ className: '', html: '<div class="pin-meet" aria-hidden="true"><span class="halves"></span></div>', iconSize: [44, 44], iconAnchor: [22, 22] }),
     draggable: true, title: 'Ontmoetingspunt, sleep om ergens anders te zoeken', zIndexOffset: 50, keyboard: true
   });
-  m.bindTooltip(state.town.name, { permanent: true, direction: 'top', offset: [0, -22], className: 'meet-label' });
+  m.bindTooltip(esc(state.town.name), { permanent: true, direction: 'top', offset: [0, -22], className: 'meet-label' });
   m.on('dragend', () => {
     const { lat, lng } = m.getLatLng();
     customPoint({ lat, lon: lng });
@@ -174,13 +177,13 @@ function drawItinerary(it, color) {
 }
 
 /* ── Status en meldingen ── */
-function setStatus(msg, { error = false } = {}) {
+function setStatus(msg, { error = false, busy = !error } = {}) {
   const box = $('status');
   box.replaceChildren();
   box.hidden = !msg;
   box.classList.toggle('bad', error);
   if (!msg) return;
-  if (!error) box.append(el('span', 'halves busy'));
+  if (busy) box.append(el('span', 'halves busy'));
   box.append(document.createTextNode(msg));
 }
 
@@ -452,13 +455,13 @@ function onWhenChange() {
   else if (state.venues.length) renderVenues();         // alleen open/dicht verversen
 }
 
+/** Vertrekpunt, vervoer of OV-tijd gewijzigd: de resultaten kloppen niet meer, dus haal ze weg. */
 function markStale() {
+  if (state.busy) { state.stale = true; return; }
   if (!state.town) return;
-  setStatus('');
-  $('resList').replaceChildren();
-  $('moreBtn').hidden = true;
-  $('empty').hidden = false;
-  $('empty').textContent = 'Je hebt iets gewijzigd. Tik op “Zoek het midden” voor nieuwe resultaten.';
+  clearSearch();
+  setEditing(true);
+  setStatus('Je hebt iets gewijzigd. Tik op “Zoek het midden” voor nieuwe resultaten.', { busy: false });
 }
 
 /** Opnieuw zoeken in de gekozen plaats (na een andere gelegenheid of wens). */
@@ -480,6 +483,7 @@ async function runBusy(fn) {
   try { await fn(); }
   catch (err) { console.error(err); setStatus(errorText(err), { error: true }); failed = true; }
   finally { setBusy(false); }
+  if (state.stale) { state.stale = false; state.again = false; markStale(); return; }
   if (state.again) { state.again = false; if (!failed) { research(); return; } }
   if (failed && $('results').hidden) setEditing(true); // niets gevonden: formulier weer open
   if (failed) $('status').scrollIntoView({ block: 'nearest' });
@@ -506,7 +510,11 @@ async function onSubmit(e) {
   formError('');
   state.invite = false;
   $('inviteBanner').hidden = true;
-  saveHash();
+  const wanted = state.link; // alleen de eerste zoekopdracht volgt de deellink
+  state.link = null;
+  state.town = null;
+  state.venues = [];
+  saveHash(wanted || {});
   document.body.classList.add('has-results');
   setEditing(false);
   map.invalidateSize();
@@ -532,8 +540,31 @@ async function onSubmit(e) {
     await addTimesToPoints(towns);
     state.towns = rankTowns(towns, 4);
     if (!state.towns.length) throw new Error('Geen plaats gevonden die voor iedereen bereikbaar is. Kies een ander vervoermiddel.');
+    if (wanted?.town) {
+      await loadVenues(await linkedTown(wanted.town), { fit: true, proposal: wanted.venue });
+      return;
+    }
+    // Niets te vinden in de beste plaats? Probeer de volgende, in plaats van dood te lopen.
+    for (const town of state.towns) {
+      await loadVenues(town, { fit: true });
+      if (state.venues.length) return;
+      state.skipped.push(town.name);
+    }
+    state.skipped = [];
     await loadVenues(state.towns[0], { fit: true });
   });
+  const proposed = state.venues.find(v => v.proposed);
+  if (proposed) selectVenue(proposed.id);
+}
+
+/** De plaats uit een deellink: uit de lijst als hij erbij staat, anders toegevoegd. */
+async function linkedTown(loc) {
+  const known = state.towns.find(t => haversine(t, loc) < 300);
+  if (known) return known;
+  const pt = { name: loc.label, lat: loc.lat, lon: loc.lon, kind: 'custom' };
+  await addTimesToPoints([pt]);
+  state.towns = [...state.towns.slice(0, 3), pt];
+  return pt;
 }
 
 const onRetry = (round, wait) => setStatus(`De kaartdatabase is druk. Nieuwe poging ${round} van 2 over ${wait / 1000} seconden…`);
@@ -541,7 +572,7 @@ const onRetry = (round, wait) => setStatus(`De kaartdatabase is druk. Nieuwe pog
 function clearSearch() {
   Object.values(layers).forEach(l => l !== layers.people && l.clearLayers());
   venueMarkers.clear();
-  Object.assign(state, { towns: [], town: null, venues: [], activeId: null, shown: PAGE_SIZE });
+  Object.assign(state, { towns: [], town: null, venues: [], activeId: null, shown: PAGE_SIZE, skipped: [] });
   $('results').hidden = true;
   $('mapHint').hidden = true;
 }
@@ -593,6 +624,7 @@ async function addTimesToPoints(points) {
 
 async function chooseTown(t) {
   if (state.busy || t === state.town) return;
+  state.skipped = [];
   await runBusy(() => loadVenues(t, { fit: true }));
 }
 
@@ -607,7 +639,7 @@ async function customPoint(point) {
 }
 
 /* ── Zoeken: stap 2, plekken in de gekozen plaats ── */
-async function loadVenues(town, { fit = false } = {}) {
+async function loadVenues(town, { fit = false, proposal = null } = {}) {
   state.town = town;
   state.shown = PAGE_SIZE;
   state.activeId = null;
@@ -637,8 +669,17 @@ async function loadVenues(town, { fit = false } = {}) {
   state.usedRadius = radius;
 
   // Voorselectie op kwaliteit en nabijheid, daarna echte reistijden.
-  const pre = v => v.quality - v.distToMid / (occ.business ? 4000 : 400);
+  const closedPenalty = v => (isOpenAt(v.openingHours, when) === false ? 100 : 0);
+  const pre = v => v.quality - closedPenalty(v) - v.distToMid / (occ.business ? 4000 : 400);
   list = list.sort((x, y) => pre(y) - pre(x)).slice(0, MAX_CANDIDATES);
+  if (proposal) {
+    // Een voorgestelde zaak staat er altijd bij, ook als hij door de wensen zou afvallen.
+    const same = v => v.name === proposal.label && haversine(v, proposal) < 200;
+    const found = list.find(same) || all.find(same)
+      || { ...normalizeVenue({ type: 'voorstel', id: 1, lat: proposal.lat, lon: proposal.lon, tags: { name: proposal.label } }), kids: [], access: [], quality: 0, density: 0, distToMid: haversine(town, proposal) };
+    found.proposed = true;
+    list = [found, ...list.filter(v => v !== found)];
+  }
   if (list.length) {
     setStatus(`Reistijden berekenen voor ${list.length} plekken…`);
     await addVenueTimes(list, town);
@@ -773,6 +814,7 @@ function renderBalance() {
   });
   box.append(rows);
   const notes = [MODES[state.mode].label + (state.mode === 'transit' ? `, aankomst ${$('whenTime').value}` : '')];
+  if (state.skipped.length) notes.push(`niets gevonden in ${state.skipped.join(' en ')}`);
   if (state.usedRadius > searchRadii()[0]) notes.push(`zoekgebied vergroot tot ${fmtDist(state.usedRadius)}`);
   if (state.relaxed) notes.push('weinig goed beoordeelde plekken, dus ook plekken zonder beoordeling');
   if (state.osmDown) notes.push(`OpenStreetMap is even onbereikbaar, dus ${occasion().business ? 'de meeste hotels' : 'bars en speeltuinen'} ontbreken nu`);
@@ -783,6 +825,12 @@ function renderBalance() {
   fitTown();
 }
 
+/** Volgorde in de lijst: een voorstel uit een deellink eerst, daarna de gekozen sortering. */
+function orderedVenues() {
+  const sorted = sortVenues(state.venues, state.sort, getWhen());
+  return [...sorted.filter(v => v.proposed), ...sorted.filter(v => !v.proposed)];
+}
+
 function renderVenues({ fit = false } = {}) {
   $('results').hidden = false;
   $('empty').hidden = true;
@@ -790,7 +838,7 @@ function renderVenues({ fit = false } = {}) {
   renderBalance();
   refreshGroups();
   const when = getWhen();
-  const sorted = sortVenues(state.venues, state.sort);
+  const sorted = orderedVenues();
   const visible = sorted.slice(0, state.shown);
 
   layers.venues.clearLayers();
@@ -870,12 +918,14 @@ function renderItem(v, i, when) {
   li.tabIndex = 0;
   li.setAttribute('aria-label', `${i + 1}. ${v.name}. ${(v.times || []).map((t, k) => `${personName(k)} ${fmtMin(t)}`).join(', ')}`);
 
-  if (featured && state.sort === 'recommended') li.append(el('p', 'pick', 'Onze keuze'));
+  if (v.proposed) li.append(el('p', 'pick', 'Voorgesteld aan jou'));
+  else if (featured && state.sort === 'recommended') li.append(el('p', 'pick', 'Onze keuze'));
   const head = el('div', 'item-h');
   head.append(el('span', 'num', String(i + 1)));
   const title = el('div', 'item-t');
   const kind = VENUE_TYPES[Object.keys(VENUE_TYPES).find(k => VENUE_TYPES[k].amenity === v.kind)]?.label;
-  title.append(el('h3', 'name', v.name), el('p', 'sub', [kind, v.cuisine].filter(Boolean).join(', ') + (v.address ? ` in ${v.address}` : '')));
+  title.append(el('h3', 'name', v.name), el('p', 'sub', [kind, v.cuisine].filter(Boolean).join(', ')));
+  if (v.address) title.append(el('p', 'sub', v.address));
   head.append(title);
   const adj = adjustedRating(v);
   if (v.rating != null && v.reviews) {
@@ -922,10 +972,13 @@ function renderItem(v, i, when) {
   actions.append(cal, share);
   li.append(actions);
 
-  li.addEventListener('click', () => selectVenue(v.id));
-  li.addEventListener('keydown', e => { if (e.target === li && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectVenue(v.id); } });
+  li.addEventListener('click', () => { selectVenue(v.id); scrollToMap(); });
+  li.addEventListener('keydown', e => { if (e.target === li && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectVenue(v.id); scrollToMap(); } });
   return li;
 }
+
+/** Mobiel: de kaart ligt onder de lijst, dus breng hem in beeld als je een plek aantikt. */
+function scrollToMap() { if (!desktop.matches) scrollToTop(); }
 
 let selectToken = 0;
 async function selectVenue(id, { scroll = false } = {}) {
@@ -949,6 +1002,12 @@ async function selectVenue(id, { scroll = false } = {}) {
   pop.append(el('strong', '', v.name));
   if (v.address) pop.append(el('div', '', v.address));
   pop.append(el('div', '', (v.times || []).map((t, k) => `${personName(k)} ${fmtMin(t)}`).join(', ')));
+  if (!desktop.matches && item) {
+    const back = el('button', 'text-btn', v.proposed ? 'Bekijk het voorstel' : 'Terug naar de lijst');
+    back.type = 'button';
+    back.addEventListener('click', () => item.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' }));
+    pop.append(back);
+  }
   venueMarkers.get(id)?.mk.bindPopup(pop, { autoPan: false, offset: [0, -18], ...(desktop.matches ? {} : { maxWidth: map.getSize().x - 180, maxHeight: map.getSize().y / 2 - 35 }) }).openPopup();
 
   // Auto/fiets: laat ieders route naar deze plek zien.
@@ -971,9 +1030,12 @@ function gmapsUrl(v) {
 }
 
 function currentHash(extra = {}) {
-  return encodeState({ persons: state.persons, mode: state.mode, occasion: state.occasion, who: state.who, filters: state.filters, when: whenString(), invite: false, ...extra });
+  return encodeState({ persons: state.persons, mode: state.mode, occasion: state.occasion, who: state.who, filters: state.filters, when: whenString(), invite: false, town: state.town, venue: state.venues.find(v => v.proposed), ...extra });
 }
-function saveHash() { history.replaceState(null, '', '#' + currentHash()); }
+function saveHash(link) {
+  const extra = link?.town ? { town: { ...link.town, name: link.town.label }, venue: link.venue && { ...link.venue, name: link.venue.label } } : {};
+  history.replaceState(null, '', '#' + currentHash(extra));
+}
 const appUrl = hash => `${location.origin}${location.pathname}#${hash}`;
 
 async function share({ title, text, url }) {
@@ -1004,11 +1066,11 @@ function shareVenue(v) {
     '',
     `Route: ${gmapsUrl(v)}`
   ].filter(x => x != null).join('\n');
-  share({ title: `Afspreken bij ${v.name}`, text, url: appUrl(currentHash()) });
+  share({ title: `Afspreken bij ${v.name}`, text, url: appUrl(currentHash({ venue: v })) });
 }
 
 function shareTop3() {
-  const top = sortVenues(state.venues, state.sort).slice(0, 3);
+  const top = orderedVenues().slice(0, 3);
   if (!top.length) return;
   const lines = top.map((v, k) => `${k + 1}. ${v.name}${v.address ? `, ${v.address}` : ''}\n   ${(v.times || []).map((t, i) => `${personName(i)} ${fmtMin(t)}`).join(', ')}`);
   const text = [`Waar spreken we af ${whereText()}? ${fmtWhen(getWhen())}.`, 'Antwoord met 1, 2 of 3.', '', ...lines].join('\n');
@@ -1020,7 +1082,7 @@ function invite() {
   if (!me) { formError('Vul eerst je eigen plaats in, dan maken we de uitnodiging.'); $('addr0').focus(); return; }
   const persons = [...state.persons.filter(Boolean), null];
   const text = `Zullen we afspreken, ergens halverwege? Ik kom uit ${short(me)}. Vul via deze link je eigen plaats in, dan zie je meteen waar we kunnen afspreken.`;
-  share({ title: 'Afspreken in het midden', text, url: appUrl(currentHash({ persons, invite: true })) });
+  share({ title: 'Afspreken in het midden', text, url: appUrl(currentHash({ persons, invite: true, town: null, venue: null })) });
 }
 
 function downloadIcs(v) {
@@ -1049,6 +1111,7 @@ function applyHash() {
   if (s.when) { state.whenTouched = true; const [d, t] = s.when.split('T'); $('whenDate').value = d; $('whenTime').value = t; }
   if (s.persons.some(Boolean)) state.persons = s.persons;
   state.invite = s.invite;
+  if (s.town && !s.invite) state.link = { town: s.town, venue: s.venue };
   renderPersons();
   refreshGroups();
   drawPeople();
@@ -1064,7 +1127,7 @@ function applyHash() {
 }
 
 buildControls();
-$('searchForm').addEventListener('submit', onSubmit);
+$('searchForm').addEventListener('submit', e => { state.link = null; onSubmit(e); });
 $('addPerson').addEventListener('click', () => {
   if (state.persons.length >= MAX_PERSONS) return;
   state.persons.push(null);

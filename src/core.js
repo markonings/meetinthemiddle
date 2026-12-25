@@ -517,9 +517,12 @@ export function recommendScore(v, bestMax) {
   return v.quality * 4 - (v.fair.max - bestMax) - 0.5 * v.fair.diff;
 }
 
-export function sortVenues(list, mode) {
+/** Sorteer plekken. Wat op `moment` zeker dicht is, komt onder alles wat open of onbekend is. */
+export function sortVenues(list, mode, moment = null) {
   const incomplete = v => !v.fair;
+  const closed = new Set(moment ? list.filter(v => isOpenAt(v.openingHours, moment) === false) : []);
   return list.slice().sort((a, b) => {
+    if (closed.has(a) !== closed.has(b)) return closed.has(a) ? 1 : -1;
     if (incomplete(a) !== incomplete(b)) return incomplete(a) ? 1 : -1;
     if (incomplete(a)) return a.distToMid - b.distToMid;
     if (mode === 'fair') return (a.fair.diff - b.fair.diff) || (a.fair.max - b.fair.max);
@@ -567,6 +570,8 @@ export function encodeState(s) {
   if (s.filters.size) p.set('f', [...s.filters].join(','));
   if (s.when) p.set('w', s.when);
   if (s.invite) p.set('inv', '1');
+  if (s.town) p.set('t', fmtLoc({ ...s.town, label: s.town.name }));
+  if (s.venue) p.set('v', fmtLoc({ ...s.venue, label: s.venue.name }));
   return p.toString();
 }
 
@@ -584,6 +589,8 @@ export function decodeState(hash) {
     who: oldWho || (p.get('c') in COMPANY ? p.get('c') : null),
     filters: p.has('f') ? new Set((p.get('f') || '').split(',').filter(x => x in EXTRA_FILTERS)) : null,
     when: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(when || '') ? when : null,
-    invite: p.get('inv') === '1'
+    invite: p.get('inv') === '1',
+    town: parseLoc(p.get('t')),   // gekozen plaats
+    venue: parseLoc(p.get('v'))   // voorgestelde zaak
   };
 }

@@ -246,3 +246,21 @@ test('ontbijt, terras en borrel', async () => {
   assert.equal(composeOccasion('drinks', 'business').title, 'Zakelijke borrel');
   assert.equal(composeOccasion('breakfast', 'business').title, 'Zakelijk ontbijt');
 });
+
+test('sortVenues: een zaak die dan dicht is komt nooit bovenaan', () => {
+  const sat = new Date(2026, 11, 26, 19, 0);
+  const v = [
+    { id: 'dicht', fair: fairness([30, 30]), rec: 20, distToMid: 1, openingHours: 'Mo-Fr 09:00-22:00' },
+    { id: 'open', fair: fairness([40, 42]), rec: 5, distToMid: 1, openingHours: 'Mo-Su 09:00-22:00' },
+    { id: 'onbekend', fair: fairness([40, 44]), rec: 4, distToMid: 1, openingHours: '' }
+  ];
+  for (const mode of ['recommended', 'fair', 'fast']) assert.deepEqual(sortVenues(v, mode, sat).map(x => x.id), ['open', 'onbekend', 'dicht']);
+});
+
+test('deellink bewaart plaats en voorgestelde zaak', () => {
+  const s = { persons: [null, null], mode: 'car', occasion: 'dinner', filters: new Set(), when: '', town: { name: 'Zwolle', lat: 52.5, lon: 6.1 }, venue: { name: 'Café A, B & C', lat: 52.51, lon: 6.11 } };
+  const back = decodeState(encodeState(s));
+  assert.deepEqual([back.town.label, back.town.lat], ['Zwolle', 52.5]);
+  assert.deepEqual([back.venue.label, back.venue.lon], ['Café A, B & C', 6.11]);
+  assert.equal(decodeState('o=dinner').town, null);
+});
