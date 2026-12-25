@@ -4,7 +4,7 @@ import {
   isOpenAt, qualityScore, kidSignals, accessSignals, businessScore, passesFilters, fairness, rankTowns, recommendScore, sortVenues, normalizeVenue,
   buildIcs, encodeState, decodeState, mergeSources, arcPoints, adjustedRating, fmtGrade, EET_EXCLUDE
 } from './core.js';
-import { geocode, reverseGeocode, osrmRoute, osrmTable, transitPlan, fetchVenues, fetchBusiness, fetchTowns, fetchEetnu, pool } from './api.js';
+import { ServiceError, geocode, reverseGeocode, osrmRoute, osrmTable, transitPlan, fetchVenues, fetchBusiness, fetchTowns, fetchEetnu, pool } from './api.js';
 
 const L = window.L;
 const $ = id => document.getElementById(id);
@@ -493,7 +493,7 @@ function research() {
 
 function errorText(err) {
   // fetch meldt een weggevallen verbinding als (Engelse) TypeError.
-  if (err instanceof TypeError || /^(HTTP \d|Time-out)/.test(err.message)) return 'Een van de kaartdiensten reageert niet. Controleer je verbinding en probeer het opnieuw.';
+  if (err instanceof TypeError || /^(HTTP \d|Time-out)/.test(err.message)) return 'Er ging iets mis bij het zoeken. Controleer je verbinding en probeer het opnieuw.';
   return err.message || 'Er ging iets mis. Probeer het opnieuw.';
 }
 
@@ -605,16 +605,22 @@ function clearSearch() {
 async function computeSeed() {
   const [a, b] = state.persons, [ma, mb] = state.modes;
   if (state.persons.length > 2) return mixed() ? weightedCenter(state.persons, state.modes) : centroid(state.persons);
-  if (!mixed() && ma === 'transit') {
-    setStatus('OV-reis tussen jullie plannen…');
-    const it = await transitPlan(a, b, getWhen(), true);
-    const hub = transitHub(it);
-    if (!hub) throw new Error('Geen overstappunt halverwege gevonden. Probeer auto of fiets.');
-    return { ...hub, station: true };
+  try {
+    if (!mixed() && ma === 'transit') {
+      setStatus('OV-reis tussen jullie plannen…');
+      const it = await transitPlan(a, b, getWhen(), true);
+      const hub = transitHub(it);
+      if (!hub) throw new Error('Geen overstappunt halverwege gevonden. Probeer auto of fiets.');
+      return { ...hub, station: true };
+    }
+    setStatus('Route tussen jullie berekenen…');
+    const route = await osrmRoute(mixed() ? 'car' : MODES[ma].osrm, a, b);
+    return timeMidpoint(route.coords, route.durations, splitFraction(ma, mb, haversine(a, b)));
+  } catch (err) {
+    // Dit punt bepaalt alleen waar we gaan zoeken; hemelsbreed geschat kan dat ook.
+    if (!(err instanceof ServiceError)) throw err;
+    return weightedCenter(state.persons, state.modes);
   }
-  setStatus('Route tussen jullie berekenen…');
-  const route = await osrmRoute(mixed() ? 'car' : MODES[ma].osrm, a, b);
-  return timeMidpoint(route.coords, route.durations, splitFraction(ma, mb, haversine(a, b)));
 }
 
 /** Reistijden in minuten per persoon, elk met het eigen vervoer. OV-reizigers krijgen null. */
@@ -650,9 +656,13 @@ async function addTimesToPoints(points) {
   }
   const when = getWhen();
   const jobs = shortlist.flatMap(pt => riders.map(i => ({ pt, i })));
+  let down = null; // laatste storing van de OV-planner zelf, iets anders dan "geen verbinding"
   const results = await pool(jobs, 4, async ({ pt, i }) => {
-    try { return await transitPlan(state.persons[i], pt, when, true); } catch { return null; }
+    if (down) return null;
+    try { return await transitPlan(state.persons[i], pt, when, true); }
+    catch (err) { if (err instanceof ServiceError) down = err; return null; }
   });
+  if (down && !results.some(Boolean)) throw down;
   shortlist.forEach(pt => { pt.itineraries = []; });
   jobs.forEach(({ pt, i }, k) => {
     pt.times[i] = results[k] ? Math.round(results[k].duration / 60) : null;
@@ -1049,7 +1059,7 @@ async function selectVenue(id, { scroll = false } = {}) {
   if (state.modes.some(m => m !== 'transit')) {
     const token = ++selectToken;
     try {
-      const routes = await Promise.all(state.persons.map((p, i) => (state.modes[i] === 'transit' ? null : osrmRoute(MODES[state.modes[i]].osrm, p, v))));
+      const routes = await Promise.all(state.persons.map((p, i) => (state.modes[i] === 'transit' ? null : osrmRoute(MODES[state.modes[i]].osrm, p, v, () => token === selectToken))));
       if (token !== selectToken) return;
       layers.routes.clearLayers();
       drawArcs(state.town, i => !routes[i]);

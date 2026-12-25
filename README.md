@@ -14,7 +14,7 @@ Webapp om af te spreken met mensen die ver weg wonen. Vul in waar iedereen vanda
 - **Wensen:** goed beoordeeld, geen ketens, terras, vegetarisch, rolstoeltoegankelijk, open op dat moment.
 - **Sorteren:** aanbevolen (kwaliteit tegen extra reistijd), eerlijkst, snelst.
 - **Delen en afspreken:** een plek voorstellen (de link opent precies die plek), de top 3 naar de groep sturen (antwoorden met 1, 2 of 3), de ander zelf laten invullen via een uitnodigingslink, en een agenda-item (.ics) downloaden.
-- **Robuust:** werkt de Overpass-server niet, dan gaat de app na 15 seconden door met Eet.nu en meldt dat.
+- **Robuust:** route- en OV-verzoeken worden bij een storing opnieuw geprobeerd; de routeserver krijgt hooguit één verzoek per seconde; een foutmelding noemt de dienst. werkt de Overpass-server niet, dan gaat de app na 15 seconden door met Eet.nu en meldt dat.
 
 Zie [docs/review-2026-12.md](docs/review-2026-12.md) voor de review van techniek, conversie en vormgeving, en het vervolgplan.
 

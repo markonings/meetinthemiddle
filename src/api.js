@@ -13,6 +13,16 @@ const OVERPASS = [
 
 export class ApiError extends Error {}
 
+/** Een dienst reageert niet of weigert. Noemt de dienst en de oorzaak, zodat een melding te herleiden is. */
+export class ServiceError extends ApiError {
+  constructor(service, cause) {
+    const status = Number(/^HTTP (\d+)/.exec(cause?.message)?.[1]) || 0;
+    const why = status === 429 ? 'is even te druk' : status ? `geeft een fout (${status})` : /Time-out/.test(cause?.message) ? 'reageert te traag' : 'is niet bereikbaar';
+    super(`${service} ${why}. Probeer het over een minuut opnieuw.`);
+    this.status = status;
+  }
+}
+
 async function fetchJSON(url, { timeout = 20000, signal, ...opts } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(new ApiError('Time-out')), timeout);
@@ -24,6 +34,37 @@ async function fetchJSON(url, { timeout = 20000, signal, ...opts } = {}) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/** Ophalen met nieuwe pogingen bij een hapering; een inhoudelijke weigering (4xx, behalve 429) proberen we niet opnieuw. */
+export async function fetchRetry(service, url, { waits = [1500, 4000], ...opts } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await fetchJSON(url, opts); }
+    catch (err) {
+      const status = Number(/^HTTP (\d+)/.exec(err.message)?.[1]) || 0;
+      const final = status >= 400 && status < 500 && status !== 429;
+      if (final || attempt >= waits.length) throw new ServiceError(service, err);
+      console.warn(`${service} faalde, nieuwe poging:`, err.message);
+      await sleep(waits[attempt]);
+    }
+  }
+}
+
+/** Laat taken één voor één lopen, met minstens `gap` ms tussen de starts. */
+export function makeQueue(gap) {
+  let tail = Promise.resolve(), last = -Infinity;
+  return task => {
+    const run = tail.then(async () => {
+      const wait = last + gap - Date.now();
+      if (wait > 0) await sleep(wait);
+      last = Date.now();
+      return task();
+    });
+    tail = run.catch(() => {});
+    return run;
+  };
 }
 
 /* ── Adressen ── */
@@ -59,11 +100,23 @@ export async function reverseGeocode(lat, lon) {
 }
 
 /* ── Auto en fiets (OSRM) ── */
+// De gratis routeserver wil niet meer dan ongeveer één verzoek per seconde; eerdere antwoorden bewaren we.
+const osrmQueue = makeQueue(1000);
+const osrmCache = new Map();
+async function osrm(url, wanted = () => true) {
+  if (osrmCache.has(url)) return osrmCache.get(url);
+  const data = await osrmQueue(() => (wanted() ? fetchRetry('De routeserver', url, { timeout: 12000 }) : null));
+  if (data) osrmCache.set(url, data);
+  return data;
+}
+
 const coord = p => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`;
 
-export async function osrmRoute(profile, from, to) {
+/** `wanted` false zodra het verzoek aan de beurt is? Dan slaan we het over en komt er null terug. */
+export async function osrmRoute(profile, from, to, wanted) {
   const url = `${OSRM(profile)}/route/v1/driving/${coord(from)};${coord(to)}?overview=full&geometries=geojson&annotations=duration`;
-  const data = await fetchJSON(url);
+  const data = await osrm(url, wanted);
+  if (!data) return null;
   const route = data.routes?.[0];
   if (data.code !== 'Ok' || !route) throw new ApiError('Geen route gevonden tussen deze adressen.');
   return {
@@ -79,7 +132,7 @@ export async function osrmTable(profile, sources, destinations) {
   const src = sources.map((_, i) => i).join(';');
   const dst = destinations.map((_, i) => i + sources.length).join(';');
   const url = `${OSRM(profile)}/table/v1/driving/${all.map(coord).join(';')}?sources=${src}&destinations=${dst}`;
-  const data = await fetchJSON(url);
+  const data = await osrm(url);
   if (data.code !== 'Ok') throw new ApiError('Reistijden berekenen mislukt.');
   return data.durations;
 }
@@ -93,7 +146,7 @@ export async function transitPlan(from, to, when, arriveBy = true) {
     arriveBy: String(arriveBy),
     numItineraries: '3'
   });
-  const data = await fetchJSON(`${TRANSITOUS}?${p}`, { timeout: 25000 });
+  const data = await fetchRetry('De OV-planner', `${TRANSITOUS}?${p}`, { timeout: 25000, waits: [2000] });
   const options = [...(data.itineraries || []), ...(data.direct || [])];
   if (!options.length) throw new ApiError('Geen OV-verbinding gevonden rond dit tijdstip.');
   return options.reduce((best, it) => (it.duration < best.duration ? it : best));
@@ -101,7 +154,6 @@ export async function transitPlan(from, to, when, arriveBy = true) {
 
 /* ── Overpass (OpenStreetMap-data) ── */
 const overpassCache = new Map(); // zelfde vraag (bijv. na een andere wens) niet opnieuw ophalen
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /**
  * De publieke Overpass-servers zijn soms kort overbelast. We proberen alle servers,
@@ -184,7 +236,7 @@ const kindFor = pop => (pop >= 60000 ? 'city' : pop >= 15000 ? 'town' : 'village
  */
 export async function fetchTowns(center, radius, opts) {
   if (BENELUX(center)) {
-    placesPromise ??= fetch(new URL('../data/places.json', import.meta.url)).then(r => r.json());
+    placesPromise ??= fetchRetry('De plaatsenlijst', new URL('../data/places.json', import.meta.url)).catch(err => { placesPromise = null; throw err; });
     const { places } = await placesPromise;
     const { haversine } = await import('./core.js');
     return places
