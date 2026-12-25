@@ -33,3 +33,14 @@ test('wachtrij: nooit twee tegelijk, met tussenpozen, en een fout blokkeert de r
   assert.equal(most, 1);
   assert.ok(starts[2] - starts[0] >= 55);
 });
+
+test('hedged: trage of kapotte server, dan de volgende; eerste antwoord wint', async () => {
+  const { hedged } = await import('../src/api.js');
+  const wait = (ms, v) => new Promise((ok, no) => setTimeout(() => (v instanceof Error ? no(v) : ok(v)), ms));
+  const used = [];
+  const run = plan => { used.length = 0; return hedged(Object.keys(plan), 20, s => { used.push(s); return wait(...plan[s]); }); };
+  assert.equal(await run({ a: [1, 'a'], b: [1, 'b'] }), 'a'); assert.deepEqual(used, ['a']);
+  assert.equal(await run({ a: [500, 'a'], b: [1, 'b'] }), 'b');
+  assert.equal(await run({ a: [1, new Error('x')], b: [1, 'b'] }), 'b');
+  await assert.rejects(run({ a: [1, new Error('x')], b: [1, new Error('y')] }), /Geen enkele server/);
+});

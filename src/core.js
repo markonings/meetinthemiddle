@@ -13,13 +13,13 @@ export const VENUE_TYPES = {
 
 /** Wat: bepaalt de soort zaak en een logisch tijdstip. */
 export const OCCASIONS = {
-  breakfast: { label: 'Ontbijt',   types: ['cafe'],               eet: /lunchroom|sandwich|bakery|coffee|koffie|breakfast|ontbijt|brunch/i, time: '09:00' },
-  coffee:    { label: 'Koffie',    types: ['cafe'],               eet: /lunchroom|sandwich|bakery|coffee|koffie|pancake|\btea/i, time: '10:30' },
-  lunch:     { label: 'Lunch',     types: ['cafe', 'restaurant'], eet: /./, time: '12:30' },
-  terrace:   { label: 'Terras',    types: ['cafe', 'restaurant', 'bar', 'pub', 'biergarten'], eet: /./, time: '15:00' },
-  drinks:    { label: 'Borrel',    types: ['bar', 'pub', 'biergarten'], eet: /tapas|wine|wijn|beer|bier|grand caf|eetcaf|bistro/i, time: '17:00' },
-  dinner:    { label: 'Diner',     types: ['restaurant'],         eet: /^(?!.*(lunchroom|sandwich|bakery|coffee|koffie|\btea|\bice|\bijs|gelato))/i, time: '18:30' },
-  cocktails: { label: 'Cocktails', types: ['bar', 'pub'],         eet: /cocktail|wine|wijn|tapas|\bbar\b/i, time: '20:30' }
+  breakfast: { label: 'Ontbijt', plural: 'Ontbijtplekken',   types: ['cafe'],               eet: /lunchroom|sandwich|bakery|coffee|koffie|breakfast|ontbijt|brunch/i, time: '09:00' },
+  coffee:    { label: 'Koffie', plural: 'Koffieplekken',    types: ['cafe'],               eet: /lunchroom|sandwich|bakery|coffee|koffie|pancake|\btea/i, time: '10:30' },
+  lunch:     { label: 'Lunch', plural: 'Lunchplekken',     types: ['cafe', 'restaurant'], eet: /./, time: '12:30' },
+  terrace:   { label: 'Terras', plural: 'Terrassen',    types: ['cafe', 'restaurant', 'bar', 'pub', 'biergarten'], eet: /./, time: '15:00' },
+  drinks:    { label: 'Borrel', plural: 'Borrelplekken',    types: ['bar', 'pub', 'biergarten'], eet: /tapas|wine|wijn|beer|bier|grand caf|eetcaf|bistro/i, time: '17:00' },
+  dinner:    { label: 'Diner', plural: 'Restaurants',     types: ['restaurant'],         eet: /^(?!.*(lunchroom|sandwich|bakery|coffee|koffie|\btea|\bice|\bijs|gelato))/i, time: '18:30' },
+  cocktails: { label: 'Cocktails', plural: 'Cocktailbars', types: ['bar', 'pub'],         eet: /cocktail|wine|wijn|tapas|\bbar\b/i, time: '20:30' }
 };
 
 /** Met wie: optioneel, stelt extra eisen aan de plek. */

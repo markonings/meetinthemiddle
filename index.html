@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="nl" data-versie="9d62fd55">
+<html lang="nl" data-versie="16bdf07a">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -15,7 +15,7 @@
   <link rel="preload" href="fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-  <link rel="stylesheet" href="style.css?v=9d62fd55">
+  <link rel="stylesheet" href="style.css?v=16bdf07a">
 </head>
 <body>
 <div class="layout">
@@ -78,8 +78,9 @@
 
     <dialog id="searching" class="searching" aria-label="Bezig met zoeken">
       <span class="halves busy" aria-hidden="true"></span>
-      <p id="searchMsg" class="searching-msg" role="status" aria-live="polite"></p>
-      <div id="searchSteps" class="steps" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <p id="searchTitle" class="searching-msg"></p>
+      <ol id="searchSteps" class="steps"></ol>
+      <p id="searchMsg" class="sr-only" role="status" aria-live="polite"></p>
       <p id="searchSlow" class="searching-slow" role="status" hidden>Dit duurt iets langer dan normaal. We zijn nog bezig.</p>
       <button type="button" id="stopBtn" class="searching-stop">Stoppen</button>
     </dialog>
@@ -124,6 +125,6 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script type="module" src="src/app.js?v=9d62fd55"></script>
+<script type="module" src="src/app.js?v=16bdf07a"></script>
 </body>
 </html>

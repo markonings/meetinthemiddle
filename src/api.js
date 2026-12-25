@@ -1,5 +1,5 @@
 // Alle netwerkverzoeken. Uitsluitend open diensten zonder API-sleutel.
-import { VENUE_TYPES, normalizeVenue, dedupeVenues, normalizeEetVenue } from './core.js?v=9d62fd55';
+import { VENUE_TYPES, normalizeVenue, dedupeVenues, normalizeEetVenue } from './core.js?v=16bdf07a';
 
 const PHOTON = 'https://photon.komoot.io';
 const OSRM = profile => `https://routing.openstreetmap.de/routed-${profile}`;
@@ -168,25 +168,42 @@ async function overpass(query, { onRetry, deadline = 45000 } = {}) {
       onRetry?.(round, wait);
       await sleep(wait);
     }
-    for (const endpoint of OVERPASS) {
-      const left = stop - Date.now();
-      if (left < 1500) break;
-      try {
-        const data = await fetchJSON(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: 'data=' + encodeURIComponent(query),
-          timeout: Math.min(15000, left)
-        });
-        const elements = data.elements || [];
-        overpassCache.set(query, elements);
-        return elements;
-      } catch (err) {
-        console.warn(`Overpass ${endpoint} faalde:`, err.message);
-      }
+    const left = () => stop - Date.now();
+    if (left() < 1500) break;
+    try {
+      const data = await hedged(OVERPASS, 4000, (endpoint, signal) => (left() < 500 ? Promise.reject(new ApiError('Time-out')) : fetchJSON(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'data=' + encodeURIComponent(query),
+        timeout: Math.min(15000, left()),
+        signal
+      })));
+      const elements = data.elements || [];
+      overpassCache.set(query, elements);
+      return elements;
+    } catch (err) {
+      console.warn('Overpass faalde:', err.message);
     }
   }
   throw new ApiError('De kaartdatabase (OpenStreetMap/Overpass) is even overbelast. Probeer het over een minuut opnieuw.');
+}
+
+/** Vraag de eerste server; komt er na `gap` ms niets of faalt hij, dan ook de volgende. Het eerste antwoord wint. */
+export function hedged(servers, gap, attempt) {
+  return new Promise((resolve, reject) => {
+    const ctrl = new AbortController();
+    let i = 0, pending = 0, timer;
+    const next = () => {
+      clearTimeout(timer);
+      if (i >= servers.length) { if (!pending) reject(new ApiError('Geen enkele server gaf antwoord')); return; }
+      pending++;
+      timer = setTimeout(next, gap);
+      attempt(servers[i++], ctrl.signal).then(
+        v => { clearTimeout(timer); resolve(v); ctrl.abort(); },
+        () => { pending--; if (!ctrl.signal.aborted) next(); });
+    };
+    next();
+  });
 }
 
 const around = (r, c) => `(around:${Math.round(r)},${c.lat.toFixed(5)},${c.lon.toFixed(5)})`;
@@ -238,7 +255,7 @@ export async function fetchTowns(center, radius, opts) {
   if (BENELUX(center)) {
     placesPromise ??= fetchRetry('De plaatsenlijst', new URL('../data/places.json', import.meta.url)).catch(err => { placesPromise = null; throw err; });
     const { places } = await placesPromise;
-    const { haversine } = await import('./core.js?v=9d62fd55');
+    const { haversine } = await import('./core.js?v=16bdf07a');
     return places
       .map(([name, lat, lon, population]) => ({ name, lat, lon, population, kind: kindFor(population) }))
       .filter(t => haversine(center, t) <= radius);

@@ -3,8 +3,8 @@ import {
   haversine, centroid, splitFraction, weightedCenter, maxSpread, fmtDist, fmtMin, timeMidpoint, transitHub, decodePolyline,
   isOpenAt, qualityScore, kidSignals, accessSignals, businessScore, passesFilters, fairness, rankTowns, recommendScore, sortVenues, normalizeVenue,
   buildIcs, encodeState, decodeState, mergeSources, arcPoints, adjustedRating, fmtGrade, isTakeaway, kidScore
-} from './core.js?v=9d62fd55';
-import { ServiceError, geocode, reverseGeocode, osrmRoute, osrmTable, transitPlan, fetchVenues, fetchBusiness, fetchTowns, fetchEetnu, pool } from './api.js?v=9d62fd55';
+} from './core.js?v=16bdf07a';
+import { ServiceError, geocode, reverseGeocode, osrmRoute, osrmTable, transitPlan, fetchVenues, fetchBusiness, fetchTowns, fetchEetnu, pool } from './api.js?v=16bdf07a';
 
 const L = window.L;
 const $ = id => document.getElementById(id);
@@ -187,15 +187,40 @@ function drawItinerary(it, color) {
 }
 
 /* ── Status en meldingen ── */
-/** Tijdens het zoeken staat de melding in de overlay (met stap 1 t/m 4), anders onder het formulier. */
-function setStatus(msg, { error = false, busy = !error, step = 0 } = {}) {
-  if (state.busy && busy) {
-    if (!msg) return; // tussen twee stappen: laat de vorige tekst staan
-    $('searchMsg').textContent = msg;
-    state.step = Math.max(state.step || 0, step);
-    [...$('searchSteps').children].forEach((s, i) => s.classList.toggle('on', i < state.step));
-    return;
-  }
+/* Stappen in de zoek-overlay. Alles wat hier staat gebeurt echt; de aantallen komen uit de zoekopdracht. */
+const STEPS = () => ['Midden bepalen', 'Plaatsen vergelijken', `${occasion().business ? 'Zakelijke plekken' : occasion().plural} zoeken`, 'Wensen toepassen', 'Reistijden berekenen'];
+const progress = { first: 1, current: 0, notes: [] };
+
+function startProgress(first) {
+  Object.assign(progress, { first, current: 0, notes: [] });
+  $('searchTitle').textContent = first === 1 ? 'We zoeken jullie midden' : 'We zoeken opnieuw';
+  $('searchMsg').textContent = '';
+  renderProgress();
+}
+
+function renderProgress() {
+  $('searchSteps').replaceChildren(...STEPS().map((label, i) => {
+    const n = i + 1, li = el('li', n < progress.current ? 'done' : n === progress.current ? 'now' : '');
+    li.hidden = n < progress.first;
+    const text = el('span', 'step-t', label);
+    if (progress.notes[n]) text.append(el('small', '', progress.notes[n]));
+    li.append(el('span', 'step-dot'), text);
+    return li;
+  }));
+}
+
+/** Een stap begint (of krijgt een tussenstand). Een lagere stap mag: dan zoeken we verder in een andere plaats. */
+function setStep(step, note = '') {
+  if (!state.busy) return;
+  if (step < progress.current) progress.notes.length = step;
+  progress.current = step;
+  progress.notes[step] = note;
+  renderProgress();
+  $('searchMsg').textContent = `${STEPS()[step - 1]}. ${note}`; // voor schermlezers
+}
+
+function setStatus(msg, { error = false, busy = !error } = {}) {
+  if (state.busy && busy) { if (msg) setStep(progress.current || progress.first, msg); return; }
   const box = $('status');
   box.replaceChildren();
   box.hidden = !msg;
@@ -496,7 +521,7 @@ function markStale() {
 /** Opnieuw zoeken in de gekozen plaats (na een andere gelegenheid of wens). */
 function research() {
   if (state.busy) state.again = true;
-  else if (state.town) runBusy(() => loadVenues(state.town));
+  else if (state.town) runBusy(() => loadVenues(state.town), 3);
 }
 
 function errorText(err) {
@@ -510,11 +535,11 @@ class Stopped extends Error {}
 let currentRun = 0, stopSearch = () => {};
 const alive = run => { if (run !== currentRun) throw new Stopped(); };
 
-async function runBusy(fn) {
+async function runBusy(fn, firstStep = 1) {
   if (state.busy) return;
   let failed = false;
   const run = ++currentRun;
-  setBusy(true);
+  setBusy(true, firstStep);
   try {
     await Promise.race([fn(run), new Promise((_, reject) => { stopSearch = () => { currentRun++; reject(new Stopped()); }; })]);
   } catch (err) {
@@ -539,15 +564,14 @@ async function runBusy(fn) {
 }
 
 let slowTimer;
-function setBusy(b) {
+function setBusy(b, firstStep) {
   state.busy = b;
   $('findBtn').disabled = b;
   $('findBtn').textContent = b ? 'Zoeken…' : 'Zoek het midden';
   const box = $('searching');
   clearTimeout(slowTimer);
   if (b) {
-    state.step = 0;
-    setStatus('Even zoeken…');
+    startProgress(firstStep);
     $('searchSlow').hidden = true;
     slowTimer = setTimeout(() => { $('searchSlow').hidden = false; }, 10000);
     if (!box.open) box.showModal();
@@ -582,10 +606,11 @@ async function onSubmit(e) {
 
   await runBusy(async run => {
     clearSearch();
+    setStep(1);
     const seed = await computeSeed();
     alive(run);
     drawArcs(seed);
-    setStatus('Plaatsen in het midden zoeken…', { step: 2 });
+    setStep(2);
     const radius = Math.min(35000, Math.max(12000, maxSpread(state.persons) * 0.2));
     let towns = (await fetchTowns(seed, radius, { onRetry })).map(t => ({ ...t, dist: haversine(seed, t) }));
     // Steden altijd meenemen, verder de dichtstbijzijnde plaatsen.
@@ -599,10 +624,11 @@ async function onSubmit(e) {
     if (seed.station) towns.unshift({ name: seed.name, lat: seed.lat, lon: seed.lon, kind: 'station' });
     if (!towns.length) towns.push({ name: 'Midden op de route', lat: seed.lat, lon: seed.lon, kind: 'route' });
 
-    setStatus(`Reistijden naar ${towns.length} plaatsen berekenen…`, { step: 2 });
+    setStep(2, towns.length === 1 ? '1 plaats in de buurt' : `${towns.length} plaatsen in de buurt`);
     await addTimesToPoints(towns);
     alive(run);
     state.towns = rankTowns(towns, 4);
+    if (state.towns.length) setStep(2, `Beste balans: ${state.towns[0].name}`);
     if (!state.towns.length) throw new Error('Geen plaats gevonden die voor iedereen bereikbaar is. Kies een ander vervoermiddel.');
     if (wanted?.town) {
       const town = await linkedTown(wanted.town);
@@ -651,13 +677,13 @@ async function computeSeed() {
   if (state.persons.length > 2) return mixed() ? weightedCenter(state.persons, state.modes) : centroid(state.persons);
   try {
     if (!mixed() && ma === 'transit') {
-      setStatus('OV-reis tussen jullie plannen…', { step: 1 });
+      setStep(1, 'OV-reis tussen jullie plannen');
       const it = await transitPlan(a, b, getWhen(), true);
       const hub = transitHub(it);
       if (!hub) throw new Error('Geen overstappunt halverwege gevonden. Probeer auto of fiets.');
       return { ...hub, station: true };
     }
-    setStatus('Route tussen jullie berekenen…', { step: 1 });
+    setStep(1, 'Route tussen jullie berekenen');
     const route = await osrmRoute(mixed() ? 'car' : MODES[ma].osrm, a, b);
     return timeMidpoint(route.coords, route.durations, splitFraction(ma, mb, haversine(a, b)));
   } catch (err) {
@@ -717,21 +743,28 @@ async function addTimesToPoints(points) {
 async function chooseTown(t) {
   if (state.busy || t === state.town) return;
   state.skipped = [];
-  await runBusy(() => loadVenues(t, { fit: true }));
+  await runBusy(() => loadVenues(t, { fit: true }), 3);
 }
 
 async function customPoint(point) {
   await runBusy(async run => {
     const pt = { name: 'Zelf gekozen plek', lat: point.lat, lon: point.lon, kind: 'custom' };
-    setStatus('Reistijden naar deze plek berekenen…', { step: 2 });
+    setStep(2, 'Reistijden naar jullie eigen plek');
     await addTimesToPoints([pt]);
     alive(run);
     state.towns = [...state.towns.filter(t => t.kind !== 'custom').slice(0, 3), pt];
     await loadVenues(pt);
-  });
+  }, 2);
 }
 
 /* ── Zoeken: stap 2, plekken in de gekozen plaats ── */
+/** Bijvoorbeeld: "Speelplek, goed beoordeeld: 3 van 41 passen". */
+function wishText(n, total) {
+  const wishes = [occasion().kids && 'speelplek', occasion().adults && 'zonder kids', ...[...state.filters].map(f => EXTRA_FILTERS[f].label.toLowerCase())].filter(Boolean);
+  const text = `${wishes.length ? `${wishes.join(', ')}: ` : ''}${n} van ${total} ${n === 1 ? 'past' : 'passen'}`;
+  return text[0].toUpperCase() + text.slice(1);
+}
+
 async function loadVenues(town, { fit = false, proposal = null } = {}) {
   const run = currentRun;
   state.town = town;
@@ -749,16 +782,19 @@ async function loadVenues(town, { fit = false, proposal = null } = {}) {
   let radius = radii[0], list = [], all = [];
   state.relaxed = false;
   for (radius of radii) {
-    setStatus(`${occasionTitle()} zoeken ${whereText()}…`, { step: 3 });
+    const none = state.skipped.length ? `Niets in ${state.skipped.at(-1)}, nu ${town.name}` : whereText().replace(/^./, c => c.toUpperCase());
+    setStep(3, radius === radii[0] ? none : `Verder zoeken, tot ${fmtDist(radius)} rond ${town.name}`);
     all = await gatherVenues(town, radius, occ);
     alive(run);
     list = all.filter(v => passesFilters(v, state.filters, when, rules));
+    progress.notes[3] = `${all.length} gevonden ${whereText()}`;
+    setStep(4, wishText(list.length, all.length));
     if (list.length >= MIN_RESULTS) break;
   }
   // Te weinig goed beoordeelde plekken? Dan ook plekken zonder (goede) beoordeling tonen.
   if (list.length < 3 && state.filters.has('topRated')) {
     const wider = all.filter(v => passesFilters(v, state.filters, when, { ...rules, relaxRating: true }));
-    if (wider.length > list.length) { list = wider; state.relaxed = true; }
+    if (wider.length > list.length) { list = wider; state.relaxed = true; setStep(4, `${wishText(list.length, all.length)}, ook zonder goed cijfer`); }
   }
   state.usedRadius = radius;
 
@@ -775,7 +811,7 @@ async function loadVenues(town, { fit = false, proposal = null } = {}) {
     list = [found, ...list.filter(v => v !== found)];
   }
   if (list.length) {
-    setStatus(`Reistijden berekenen voor ${list.length} plekken…`, { step: 4 });
+    setStep(5, list.length === 1 ? 'Naar 1 plek' : `Naar ${list.length} plekken`);
     await addVenueTimes(list, town);
     alive(run);
   }
@@ -798,7 +834,12 @@ async function gatherVenues(town, radius, occ) {
   // Na een mislukte poging een minuut lang niet opnieuw wachten op Overpass.
   const empty = { venues: [], playgrounds: [], petZoos: [] };
   const skipOsm = state.osmDownSince && Date.now() - state.osmDownSince < 60000;
-  const osmOrEmpty = skipOsm ? Promise.resolve(empty) : (occ.business ? fetchBusiness(occ.types, town, radius, { deadline: 15000 }) : fetchVenues(occ.types, town, radius, { deadline: 15000 }))
+  // Bij kidsproof meteen het ruimste gebied: dat scheelt twee trage verzoeken. Hieronder filteren we op afstand.
+  const osmRadius = occ.kids ? searchRadii().at(-1) : radius;
+  // Eten en koffie staan goed op Eet.nu, dus daar wachten we korter op OSM dan bij kroegen en hotels.
+  const deadline = occ.business || occ.types.includes('bar') ? 15000 : 8000;
+  const osmOrEmpty = skipOsm ? Promise.resolve(empty) : (occ.business ? fetchBusiness(occ.types, town, radius, { deadline }) : fetchVenues(occ.types, town, osmRadius, { deadline })
+    .then(r => ({ ...r, venues: r.venues.filter(v => haversine(town, v) <= radius) })))
     .then(r => { state.osmDown = false; state.osmDownSince = 0; return r; })
     .catch(err => { console.warn(err); state.osmDown = true; state.osmDownSince = Date.now(); return empty; });
   const [osm, eetAll, eetKids, eetFun, eetSeats, eetChanging, eetBreakfast, eetTerrace, eetVeg] = await Promise.all([
