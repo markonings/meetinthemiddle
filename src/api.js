@@ -1,5 +1,5 @@
 // Alle netwerkverzoeken. Uitsluitend open diensten zonder API-sleutel.
-import { VENUE_TYPES, normalizeVenue, dedupeVenues, normalizeEetVenue } from './core.js?v=16bdf07a';
+import { VENUE_TYPES, normalizeVenue, dedupeVenues, normalizeEetVenue } from './core.js?v=13a29e08';
 
 const PHOTON = 'https://photon.komoot.io';
 const OSRM = profile => `https://routing.openstreetmap.de/routed-${profile}`;
@@ -103,9 +103,9 @@ export async function reverseGeocode(lat, lon) {
 // De gratis routeserver wil niet meer dan ongeveer één verzoek per seconde; eerdere antwoorden bewaren we.
 const osrmQueue = makeQueue(1000);
 const osrmCache = new Map();
-async function osrm(url, wanted = () => true) {
+async function osrm(url, wanted = () => true, opts = {}) {
   if (osrmCache.has(url)) return osrmCache.get(url);
-  const data = await osrmQueue(() => (wanted() ? fetchRetry('De routeserver', url, { timeout: 12000 }) : null));
+  const data = await osrmQueue(() => (wanted() ? fetchRetry('De routeserver', url, { timeout: 12000, ...opts }) : null));
   if (data) osrmCache.set(url, data);
   return data;
 }
@@ -127,12 +127,12 @@ export async function osrmRoute(profile, from, to, wanted) {
 }
 
 /** Reistijden in seconden: resultaat[bron][bestemming], null als onbereikbaar. */
-export async function osrmTable(profile, sources, destinations) {
+export async function osrmTable(profile, sources, destinations, opts) {
   const all = [...sources, ...destinations];
   const src = sources.map((_, i) => i).join(';');
   const dst = destinations.map((_, i) => i + sources.length).join(';');
   const url = `${OSRM(profile)}/table/v1/driving/${all.map(coord).join(';')}?sources=${src}&destinations=${dst}`;
-  const data = await osrm(url);
+  const data = await osrm(url, undefined, opts);
   if (data.code !== 'Ok') throw new ApiError('Reistijden berekenen mislukt.');
   return data.durations;
 }
@@ -255,7 +255,7 @@ export async function fetchTowns(center, radius, opts) {
   if (BENELUX(center)) {
     placesPromise ??= fetchRetry('De plaatsenlijst', new URL('../data/places.json', import.meta.url)).catch(err => { placesPromise = null; throw err; });
     const { places } = await placesPromise;
-    const { haversine } = await import('./core.js?v=16bdf07a');
+    const { haversine } = await import('./core.js?v=13a29e08');
     return places
       .map(([name, lat, lon, population]) => ({ name, lat, lon, population, kind: kindFor(population) }))
       .filter(t => haversine(center, t) <= radius);

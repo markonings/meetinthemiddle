@@ -2,9 +2,9 @@ import {
   VENUE_TYPES, OCCASIONS, COMPANY, composeOccasion, EXTRA_FILTERS, MODES, PERSON_COLORS, MAX_PERSONS, FAIR_THRESHOLD_MIN,
   haversine, centroid, splitFraction, weightedCenter, maxSpread, fmtDist, fmtMin, timeMidpoint, transitHub, decodePolyline,
   isOpenAt, qualityScore, kidSignals, accessSignals, businessScore, passesFilters, fairness, rankTowns, recommendScore, sortVenues, normalizeVenue,
-  buildIcs, encodeState, decodeState, mergeSources, arcPoints, adjustedRating, fmtGrade, isTakeaway, kidScore
-} from './core.js?v=16bdf07a';
-import { ServiceError, geocode, reverseGeocode, osrmRoute, osrmTable, transitPlan, fetchVenues, fetchBusiness, fetchTowns, fetchEetnu, pool } from './api.js?v=16bdf07a';
+  buildIcs, encodeState, decodeState, mergeSources, arcPoints, adjustedRating, fmtGrade, isTakeaway, kidScore, walkEstimate
+} from './core.js?v=13a29e08';
+import { ServiceError, geocode, reverseGeocode, osrmRoute, osrmTable, transitPlan, fetchVenues, fetchBusiness, fetchTowns, fetchEetnu, pool } from './api.js?v=13a29e08';
 
 const L = window.L;
 const $ = id => document.getElementById(id);
@@ -884,9 +884,21 @@ async function gatherVenues(town, radius, occ) {
   });
 }
 
+/** Looptijd vanaf het centrum. Is de server traag of weg, dan een schatting: dit stukje mag de zoekopdracht niet ophouden. */
+async function walkTimes(town, venues) {
+  state.walkEstimated = false;
+  try {
+    return (await osrmTable('foot', [town], venues, { timeout: 2500, waits: [] }))[0];
+  } catch (err) {
+    console.warn(err);
+    state.walkEstimated = true;
+    return venues.map(v => walkEstimate(town, v));
+  }
+}
+
 async function addVenueTimes(venues, town) {
   // OV-reizigers: naar het centrum van de plaats, plus lopen naar de zaak.
-  const [road, walk] = await Promise.all([roadTimes(venues), anyTransit() ? osrmTable('foot', [town], venues).then(r => r[0]) : null]);
+  const [road, walk] = await Promise.all([roadTimes(venues), anyTransit() ? walkTimes(town, venues) : null]);
   const perPerson = state.persons.map((_, i) => (state.modes[i] === 'transit'
     ? walk.map(s => (s == null || town.times[i] == null ? null : town.times[i] + Math.round(s / 60)))
     : road[i]));
@@ -965,6 +977,7 @@ function renderBalance() {
   if (state.occasion === 'breakfast') notes.push('vraag na of ze ontbijt serveren, dat is zelden vastgelegd');
   if (occasion().adults) notes.push('zaken die zich op kinderen richten zijn weggelaten, maar kinderen kunnen er wel komen');
   if (occasion().business) notes.push('vraag de locatie zelf of er een vergaderruimte vrij is');
+  if (state.walkEstimated && anyTransit()) notes.push('looptijden geschat');
   box.append(el('p', 'bal-foot', notes.join(', ')));
   fitTown();
 }

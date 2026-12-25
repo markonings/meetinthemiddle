@@ -332,3 +332,9 @@ test('bekende ketens uit Eet.nu worden herkend', () => {
   assert.equal(chain('Bagels & Beans'), true);
   assert.equal(chain('De Berenkuil'), false);
 });
+
+test('walkEstimate: 1 km hemelsbreed is ruim een kwartier lopen', async () => {
+  const { walkEstimate } = await import('../src/core.js');
+  const min = walkEstimate({ lat: 52, lon: 5 }, { lat: 52.009, lon: 5 }) / 60;
+  assert.ok(min > 15 && min < 18, String(min));
+});

@@ -95,6 +95,9 @@ export function fmtDist(m) {
 const speed = (mode, dist) => (mode === 'bike' ? (dist < 15000 ? 0.45 : 0.2) : mode === 'transit' ? 0.7 : 1);
 
 /** Welk deel van de route (in autotijd) persoon A aflegt als beiden even lang onderweg zijn. */
+/** Geschatte looptijd in seconden: hemelsbreed plus 30% omweg, 4,8 km/u. */
+export const walkEstimate = (a, b) => Math.round(haversine(a, b) * 1.3 / (4800 / 3600));
+
 export function splitFraction(modeA, modeB, dist) {
   const a = speed(modeA, dist), b = speed(modeB, dist);
   return a / (a + b);
