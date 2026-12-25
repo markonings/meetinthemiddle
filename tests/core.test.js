@@ -90,13 +90,15 @@ test('qualityScore: goed beoordeeld gaat voor, keten weegt mee', () => {
 
 test('kidSignals: speeltuin, pannenkoeken en Eet.nu-labels', () => {
   const v = { lat: 52, lon: 5, pancake: true, eetId: 7 };
-  const near = [{ lat: 52.0005, lon: 5 }];
+  const near = [{ lat: 52.001, lon: 5 }];
   assert.deepEqual(kidSignals(v, near, [], new Set([7])), ['Kindvriendelijk', 'Speeltuin vlakbij', 'Pannenkoeken']);
   assert.deepEqual(kidSignals({ lat: 52, lon: 5 }, [{ lat: 52.01, lon: 5 }]), []);
   const kidsOnly = { kids: [], kind: 'restaurant' };
   assert.equal(passesFilters(kidsOnly, new Set(), new Date(), { kids: true }), false);
   assert.equal(passesFilters({ kids: ['Speeltuin vlakbij'], kind: 'pub' }, new Set(), new Date(), { kids: true }), false);
-  assert.equal(passesFilters({ kids: ['Speeltuin vlakbij'], kind: 'cafe' }, new Set(), new Date(), { kids: true }), true);
+  // Een speeltuin in de buurt zegt niets over de zaak zelf.
+  assert.equal(passesFilters({ kids: ['Speeltuin vlakbij'], kind: 'cafe' }, new Set(), new Date(), { kids: true }), false);
+  assert.equal(passesFilters({ kids: ['Speeltuin naast de deur'], kind: 'cafe' }, new Set(), new Date(), { kids: true }), true);
 });
 
 test('Eet.nu samenvoegen met OSM op kernnaam en afstand', () => {
@@ -295,4 +297,38 @@ test('zakelijk: afrit telt voor de automobilist, station voor de OV-reiziger', a
   const v = { kind: 'hotel', name: 'x', access: ['Snelweg vlakbij', 'Station op loopafstand'] };
   assert.ok(businessScore(v, ['car', 'transit']) > businessScore(v, ['car', 'car']));
   assert.ok(businessScore(v, ['car', 'transit']) > businessScore(v, ['transit', 'transit']));
+});
+
+test('afhaalzaken vallen af, ook als OpenStreetMap ze restaurant noemt', async () => {
+  const { isTakeaway, normalizeVenue } = await import('../src/core.js');
+  const osm = (tags) => normalizeVenue({ type: 'node', id: 1, lat: 52, lon: 5, tags: { name: 'Amigo', amenity: 'restaurant', ...tags } });
+  const eet = normalizeEetVenue({ id: 9, name: 'Amigo', category: 'Takeaway', rating: 79, counters: { reviews: 45 }, geolocation: { latitude: 52, longitude: 5 } });
+  assert.equal(isTakeaway(osm({})), false);
+  assert.equal(isTakeaway(mergeSources([osm({})], [eet])[0]), true);
+  assert.equal(isTakeaway(osm({ takeaway: 'only' })), true);
+  assert.equal(isTakeaway(osm({ takeaway: 'yes' })), false);
+  assert.equal(isTakeaway(osm({ cuisine: 'kebab' })), true);
+  assert.equal(isTakeaway(osm({ cuisine: 'turkish;kebab' })), false);
+  assert.equal(isTakeaway(osm({ name: 'Afhaalcentrum De Muur' })), true);
+});
+
+test('kidsproof: er moet een speelplek zijn', async () => {
+  const { kidScore } = await import('../src/core.js');
+  const pass = (kids, extra = {}, relaxRating = false) => passesFilters({ kind: 'restaurant', kids, ...extra }, new Set(relaxRating ? ['topRated'] : []), new Date(), { kids: true, relaxRating });
+  assert.equal(pass(['Speeltuin vlakbij']), false);
+  assert.equal(pass(['Kindvriendelijk', 'Kinderstoel', 'Pannenkoeken']), false);
+  for (const play of ['Vermaak voor kinderen', 'Kinderhoek', 'Speeltuin naast de deur']) assert.equal(pass([play]), true);
+  assert.equal(pass(['Kinderhoek'], { rating: 41, reviews: 22 }, true), false);
+  assert.equal(pass(['Kinderhoek'], { rating: 70, reviews: 22 }, true), true);
+  assert.ok(kidScore({ kids: ['Kinderhoek', 'Kinderstoel'] }) > kidScore({ kids: ['Kinderhoek'] }));
+  const v = { lat: 52, lon: 5 };
+  assert.deepEqual(kidSignals(v, [{ lat: 52.0004, lon: 5 }]), ['Speeltuin naast de deur']);
+  assert.deepEqual(kidSignals(v, [{ lat: 52.001, lon: 5 }]), ['Speeltuin vlakbij']);
+});
+
+test('bekende ketens uit Eet.nu worden herkend', () => {
+  const chain = name => normalizeEetVenue({ id: 1, name, category: 'Lunchroom', geolocation: { latitude: 52, longitude: 5 } }).chain;
+  assert.equal(chain('Subway'), true);
+  assert.equal(chain('Bagels & Beans'), true);
+  assert.equal(chain('De Berenkuil'), false);
 });

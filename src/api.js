@@ -263,25 +263,33 @@ export async function pool(items, limit, fn) {
 
 /* ── Eet.nu (beoordelingen en labels; bronvermelding verplicht) ── */
 const eetCache = new Map();
+const MAX_EET_PAGES = 4;
 
 /**
- * Eet.nu-zaken rond een punt, best beoordeeld eerst. Met `tag` (bijv. "terrace")
+ * Eet.nu-zaken rond een punt (hooguit 400), best beoordeeld eerst. Met `tag` (bijv. "terrace")
  * alleen zaken met dat label. Faalt stil: Eet.nu is een aanvulling, geen voorwaarde.
  */
 export async function fetchEetnu(center, radius, tag = null) {
-  const p = new URLSearchParams({
-    geolocation: `${center.lat.toFixed(5)},${center.lon.toFixed(5)}`,
-    max_distance: (radius / 1000).toFixed(1), // kilometers
-    sort_by: 'rating',
-    per_page: '100'
-  });
-  if (tag) p.set('tags', tag);
-  const url = `${EETNU}?${p}`;
-  if (eetCache.has(url)) return eetCache.get(url);
+  const url = page => {
+    const p = new URLSearchParams({
+      geolocation: `${center.lat.toFixed(5)},${center.lon.toFixed(5)}`,
+      max_distance: (radius / 1000).toFixed(1), // kilometers
+      sort_by: 'rating',
+      per_page: '100'
+    });
+    if (tag) p.set('tags', tag);
+    if (page > 1) p.set('page', page);
+    return `${EETNU}?${p}`;
+  };
+  if (eetCache.has(url(1))) return eetCache.get(url(1));
+  const get = page => fetchJSON(url(page), { timeout: 12000, headers: { Accept: 'application/json' } });
   try {
-    const data = await fetchJSON(url, { timeout: 12000, headers: { Accept: 'application/json' } });
-    const list = (data.results || []).map(normalizeEetVenue).filter(Boolean);
-    eetCache.set(url, list);
+    const first = await get(1);
+    // Een stad heeft er al snel meer dan honderd; zonder de rest missen we zaken én herkennen we afhaalzaken niet.
+    const pages = Math.min(MAX_EET_PAGES, first.pagination?.total_pages || 1);
+    const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => get(i + 2).catch(() => null)));
+    const list = [first, ...rest].flatMap(d => d?.results || []).map(normalizeEetVenue).filter(Boolean);
+    if (!rest.includes(null)) eetCache.set(url(1), list);
     return list;
   } catch (err) {
     console.warn('Eet.nu niet bereikbaar:', err.message);

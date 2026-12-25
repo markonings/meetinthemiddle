@@ -292,6 +292,15 @@ export function isOpenAt(raw, date) {
 /* ── Horeca uit OpenStreetMap ── */
 const yes = v => v === 'yes' || v === 'only';
 
+/** Afhaal-, bezorg- en snackzaken: daar spreek je niet af. Kijkt naar de Eet.nu-categorie, de naam en de OSM-gegevens. */
+const TAKEAWAY_NAME = /afhaal|bezorg|take ?-?away|\bto go\b|cafetaria|snackbar|snackcorner|friet|frituur|shoarma|d[öo]ner|kebab/i;
+const SNACK_CUISINE = /^(friture|snack|kebab|fast food|chips|fries|doner|shawarma)$/;
+export function isTakeaway(v) {
+  if (v.takeawayOnly || EET_EXCLUDE.test(v.category || '') || TAKEAWAY_NAME.test(v.name)) return true;
+  const kinds = v.category ? [] : (v.cuisine || '').split(', ').filter(Boolean);
+  return kinds.length > 0 && kinds.every(k => SNACK_CUISINE.test(k));
+}
+
 export function normalizeVenue(el) {
   const t = el.tags || {};
   const lat = el.lat ?? el.center?.lat, lon = el.lon ?? el.center?.lon;
@@ -312,6 +321,7 @@ export function normalizeVenue(el) {
     phone: t.phone || t['contact:phone'] || '',
     terrace: t.amenity === 'biergarten' || !['', 'no'].includes(t.outdoor_seating || ''),
     hasTerraceInfo: t.outdoor_seating != null,
+    takeawayOnly: t.takeaway === 'only' || t.delivery === 'only' || (t.indoor_seating === 'no' && (t.outdoor_seating || 'no') === 'no'),
     cocktails: yes(t.cocktails) || yes(t['drink:cocktail']) || /cocktail/i.test(`${t.name} ${t.bar || ''} ${cuisine}`),
     breakfast: yes(t.breakfast) || /breakfast|ontbijt|brunch/i.test(`${t.name} ${cuisine}`),
     veg: yes(t['diet:vegetarian']) || yes(t['diet:vegan']),
@@ -329,6 +339,9 @@ export function normalizeVenue(el) {
 
 /* ── Eet.nu ── */
 const EET_KIND = c => (/\bice|\bijs|gelato/i.test(c) ? 'ice_cream' : /lunchroom|sandwich|coffee|bakery|\btea/i.test(c) ? 'cafe' : 'restaurant');
+
+/** Eet.nu vermeldt niet of een zaak een keten is; de bekendste herkennen we aan de naam. */
+const KNOWN_CHAIN = /^(subway|bagels ?(&|en|and) ?beans|la place|de beren|mcdonald|burger king|kfc|domino|new york pizza|starbucks|coffee ?company|happy italy|vapiano|la cubanita|loetje|spare ?rib express|five guys|taco bell|anne ?(&|en|and) ?max|backwerk|kwalitaria|febo|wagamama|sumo)\b/i;
 
 export function normalizeEetVenue(r) {
   const g = r.geolocation || {};
@@ -349,7 +362,7 @@ export function normalizeEetVenue(r) {
     reviews: r.counters?.reviews ?? 0,
     eetUrl: r.url || '',
     terrace: false, hasTerraceInfo: false, veg: false, wheelchair: '', openingHours: '',
-    chain: false, notable: false, description: '',
+    chain: KNOWN_CHAIN.test(r.name), notable: false, description: '',
     kidsArea: false, highchair: false, changingTable: false,
     pancake: /pancake|pannenkoek/i.test(`${r.category} ${r.name}`)
   };
@@ -372,6 +385,7 @@ export function mergeSources(osm, eet) {
       if (!match.website) match.website = e.website;
       if (!match.address) match.address = e.address;
       if (e.pancake) match.pancake = true;
+      if (e.chain) match.chain = true;
     } else {
       out.push({ ...e });
     }
@@ -430,15 +444,25 @@ function osmQuality(v, density) {
   return Math.max(0, Math.round(s * 10) / 10);
 }
 
+/** Kidsproof betekent: er is een speelplek. Een kinderstoel of het label "kindvriendelijk" is alleen een pluspunt. */
+const PLAY = ['Vermaak voor kinderen', 'Kinderhoek', 'Speeltuin naast de deur'];
+export const hasPlay = v => !!v.kids?.some(k => PLAY.includes(k));
+
+/** Hoe goed een zaak bij kinderen past, 0 tot 4; telt op bij de kwaliteit. */
+const KID_POINTS = { 'Vermaak voor kinderen': 2, Kinderhoek: 2, Pannenkoeken: 1.5, Kindvriendelijk: 1.5, Kinderstoel: 0.5, Verschoontafel: 0.5, 'Speeltuin naast de deur': 1.5, 'Speeltuin vlakbij': 0.5, 'Kinderboerderij vlakbij': 0.5 };
+export const kidScore = v => Math.min(4, (v.kids || []).reduce((s, k) => s + (KID_POINTS[k] || 0), 0));
+
 const KIDS_FOCUS = ['Vermaak voor kinderen', 'Kindvriendelijk', 'Kinderhoek', 'Pannenkoeken'];
 
 /** Kindvriendelijke kenmerken van een zaak en de directe omgeving. */
 export function kidSignals(v, playgrounds = [], petZoos = [], eetKids = new Set(), eetFun = new Set()) {
   const out = [];
   if (eetFun.has(v.eetId)) out.push('Vermaak voor kinderen');
-  else if (eetKids.has(v.eetId)) out.push('Kindvriendelijk');
+  if (eetKids.has(v.eetId)) out.push('Kindvriendelijk');
   if (v.kidsArea) out.push('Kinderhoek');
-  if (playgrounds.some(p => haversine(p, v) <= 150)) out.push('Speeltuin vlakbij');
+  const play = Math.min(Infinity, ...playgrounds.map(p => haversine(p, v)));
+  if (play <= 60) out.push('Speeltuin naast de deur');
+  else if (play <= 150) out.push('Speeltuin vlakbij');
   if (petZoos.some(p => haversine(p, v) <= 300)) out.push('Kinderboerderij vlakbij');
   if (v.pancake) out.push('Pannenkoeken');
   if (v.highchair) out.push('Kinderstoel');
@@ -488,13 +512,15 @@ export function passesFilters(v, filters, moment, { kids = false, relaxRating = 
     if (filters.has('topRated') && (adjustedRating(v) ?? 100) < 65) return false;
     filters = new Set([...filters].filter(f => f !== 'topRated' && f !== 'noChains'));
   }
+  // Ook als we soepeler kijken: een zaak met een echt slecht cijfer raden we niet aan.
+  if (filters.has('topRated') && relaxRating && (adjustedRating(v) ?? 100) < 65) return false;
   if (filters.has('topRated') && !relaxRating && !((adjustedRating(v) ?? 0) >= TOP_RATED_MIN)) return false;
   if (filters.has('noChains') && v.chain) return false;
   if (filters.has('terrace') && !v.terrace) return false;
   if (filters.has('veg') && !v.veg) return false;
   if (filters.has('wheelchair') && v.wheelchair !== 'yes') return false;
   if (filters.has('openOnly') && isOpenAt(v.openingHours, moment) === false) return false;
-  if (kids && (['bar', 'pub'].includes(v.kind) || !(v.kids?.length))) return false;
+  if (kids && (['bar', 'pub'].includes(v.kind) || !hasPlay(v))) return false;
   return true;
 }
 
