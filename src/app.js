@@ -187,13 +187,20 @@ function drawItinerary(it, color) {
 }
 
 /* ── Status en meldingen ── */
-function setStatus(msg, { error = false, busy = !error } = {}) {
+/** Tijdens het zoeken staat de melding in de overlay (met stap 1 t/m 4), anders onder het formulier. */
+function setStatus(msg, { error = false, busy = !error, step = 0 } = {}) {
+  if (state.busy && busy) {
+    if (!msg) return; // tussen twee stappen: laat de vorige tekst staan
+    $('searchMsg').textContent = msg;
+    state.step = Math.max(state.step || 0, step);
+    [...$('searchSteps').children].forEach((s, i) => s.classList.toggle('on', i < state.step));
+    return;
+  }
   const box = $('status');
   box.replaceChildren();
   box.hidden = !msg;
   box.classList.toggle('bad', error);
   if (!msg) return;
-  if (busy) box.append(el('span', 'halves busy'));
   box.append(document.createTextNode(msg));
 }
 
@@ -498,23 +505,53 @@ function errorText(err) {
   return err.message || 'Er ging iets mis. Probeer het opnieuw.';
 }
 
+/** Gestopt door de gebruiker. Lopende verzoeken kunnen nog binnenkomen; `alive` zorgt dat die niets meer wijzigen. */
+class Stopped extends Error {}
+let currentRun = 0, stopSearch = () => {};
+const alive = run => { if (run !== currentRun) throw new Stopped(); };
+
 async function runBusy(fn) {
   if (state.busy) return;
   let failed = false;
+  const run = ++currentRun;
   setBusy(true);
-  try { await fn(); }
-  catch (err) { console.error(err); setStatus(errorText(err), { error: true }); failed = true; }
-  finally { setBusy(false); }
+  try {
+    await Promise.race([fn(run), new Promise((_, reject) => { stopSearch = () => { currentRun++; reject(new Stopped()); }; })]);
+  } catch (err) {
+    if (err instanceof Stopped) {
+      setBusy(false);
+      state.stale = state.again = false;
+      clearSearch();
+      setEditing(true);
+      setStatus('Zoeken gestopt. Pas iets aan of zoek opnieuw.', { busy: false });
+      return;
+    }
+    setBusy(false);
+    console.error(err);
+    setStatus(errorText(err), { error: true });
+    failed = true;
+  }
+  setBusy(false);
   if (state.stale) { state.stale = false; state.again = false; markStale(); return; }
   if (state.again) { state.again = false; if (!failed) { research(); return; } }
   if (failed && $('results').hidden) setEditing(true); // niets gevonden: formulier weer open
   if (failed) $('status').scrollIntoView({ block: 'nearest' });
 }
 
+let slowTimer;
 function setBusy(b) {
   state.busy = b;
   $('findBtn').disabled = b;
   $('findBtn').textContent = b ? 'Zoeken…' : 'Zoek het midden';
+  const box = $('searching');
+  clearTimeout(slowTimer);
+  if (b) {
+    state.step = 0;
+    setStatus('Even zoeken…');
+    $('searchSlow').hidden = true;
+    slowTimer = setTimeout(() => { $('searchSlow').hidden = false; }, 10000);
+    if (!box.open) box.showModal();
+  } else if (box.open) box.close();
 }
 
 /* ── Zoeken: stap 1, plaatsen in het midden ── */
@@ -543,11 +580,12 @@ async function onSubmit(e) {
   drawPeople();
   scrollToTop();
 
-  await runBusy(async () => {
+  await runBusy(async run => {
     clearSearch();
     const seed = await computeSeed();
+    alive(run);
     drawArcs(seed);
-    setStatus('Plaatsen in het midden zoeken…');
+    setStatus('Plaatsen in het midden zoeken…', { step: 2 });
     const radius = Math.min(35000, Math.max(12000, maxSpread(state.persons) * 0.2));
     let towns = (await fetchTowns(seed, radius, { onRetry })).map(t => ({ ...t, dist: haversine(seed, t) }));
     // Steden altijd meenemen, verder de dichtstbijzijnde plaatsen.
@@ -561,12 +599,15 @@ async function onSubmit(e) {
     if (seed.station) towns.unshift({ name: seed.name, lat: seed.lat, lon: seed.lon, kind: 'station' });
     if (!towns.length) towns.push({ name: 'Midden op de route', lat: seed.lat, lon: seed.lon, kind: 'route' });
 
-    setStatus(`Reistijden naar ${towns.length} plaatsen berekenen…`);
+    setStatus(`Reistijden naar ${towns.length} plaatsen berekenen…`, { step: 2 });
     await addTimesToPoints(towns);
+    alive(run);
     state.towns = rankTowns(towns, 4);
     if (!state.towns.length) throw new Error('Geen plaats gevonden die voor iedereen bereikbaar is. Kies een ander vervoermiddel.');
     if (wanted?.town) {
-      await loadVenues(await linkedTown(wanted.town), { fit: true, proposal: wanted.venue });
+      const town = await linkedTown(wanted.town);
+      alive(run);
+      await loadVenues(town, { fit: true, proposal: wanted.venue });
       return;
     }
     // Niets te vinden in de beste plaats? Probeer de volgende, in plaats van dood te lopen.
@@ -587,12 +628,14 @@ async function linkedTown(loc) {
   const known = state.towns.find(t => haversine(t, loc) < 300);
   if (known) return known;
   const pt = { name: loc.label, lat: loc.lat, lon: loc.lon, kind: 'custom' };
+  const run = currentRun;
   await addTimesToPoints([pt]);
+  alive(run);
   state.towns = [...state.towns.slice(0, 3), pt];
   return pt;
 }
 
-const onRetry = (round, wait) => setStatus(`De kaartdatabase is druk. Nieuwe poging ${round} van 2 over ${wait / 1000} seconden…`);
+const onRetry = (round, wait) => state.busy && setStatus(`De kaartdatabase is druk. Nieuwe poging ${round} van 2 over ${wait / 1000} seconden…`);
 
 function clearSearch() {
   Object.values(layers).forEach(l => l !== layers.people && l.clearLayers());
@@ -608,13 +651,13 @@ async function computeSeed() {
   if (state.persons.length > 2) return mixed() ? weightedCenter(state.persons, state.modes) : centroid(state.persons);
   try {
     if (!mixed() && ma === 'transit') {
-      setStatus('OV-reis tussen jullie plannen…');
+      setStatus('OV-reis tussen jullie plannen…', { step: 1 });
       const it = await transitPlan(a, b, getWhen(), true);
       const hub = transitHub(it);
       if (!hub) throw new Error('Geen overstappunt halverwege gevonden. Probeer auto of fiets.');
       return { ...hub, station: true };
     }
-    setStatus('Route tussen jullie berekenen…');
+    setStatus('Route tussen jullie berekenen…', { step: 1 });
     const route = await osrmRoute(mixed() ? 'car' : MODES[ma].osrm, a, b);
     return timeMidpoint(route.coords, route.durations, splitFraction(ma, mb, haversine(a, b)));
   } catch (err) {
@@ -678,10 +721,11 @@ async function chooseTown(t) {
 }
 
 async function customPoint(point) {
-  await runBusy(async () => {
+  await runBusy(async run => {
     const pt = { name: 'Zelf gekozen plek', lat: point.lat, lon: point.lon, kind: 'custom' };
-    setStatus('Reistijden naar deze plek berekenen…');
+    setStatus('Reistijden naar deze plek berekenen…', { step: 2 });
     await addTimesToPoints([pt]);
+    alive(run);
     state.towns = [...state.towns.filter(t => t.kind !== 'custom').slice(0, 3), pt];
     await loadVenues(pt);
   });
@@ -689,6 +733,7 @@ async function customPoint(point) {
 
 /* ── Zoeken: stap 2, plekken in de gekozen plaats ── */
 async function loadVenues(town, { fit = false, proposal = null } = {}) {
+  const run = currentRun;
   state.town = town;
   state.shown = PAGE_SIZE;
   state.activeId = null;
@@ -704,8 +749,9 @@ async function loadVenues(town, { fit = false, proposal = null } = {}) {
   let radius = radii[0], list = [], all = [];
   state.relaxed = false;
   for (radius of radii) {
-    setStatus(`${occasionTitle()} zoeken ${whereText()}…`);
+    setStatus(`${occasionTitle()} zoeken ${whereText()}…`, { step: 3 });
     all = await gatherVenues(town, radius, occ);
+    alive(run);
     list = all.filter(v => passesFilters(v, state.filters, when, rules));
     if (list.length >= MIN_RESULTS) break;
   }
@@ -729,8 +775,9 @@ async function loadVenues(town, { fit = false, proposal = null } = {}) {
     list = [found, ...list.filter(v => v !== found)];
   }
   if (list.length) {
-    setStatus(`Reistijden berekenen voor ${list.length} plekken…`);
+    setStatus(`Reistijden berekenen voor ${list.length} plekken…`, { step: 4 });
     await addVenueTimes(list, town);
+    alive(run);
   }
   const bestMax = Math.min(...list.map(v => v.fair?.max ?? Infinity));
   list.forEach(v => { v.rec = recommendScore(v, bestMax); });
@@ -1186,6 +1233,8 @@ function applyHash() {
 }
 
 buildControls();
+$('stopBtn').addEventListener('click', () => stopSearch());
+$('searching').addEventListener('cancel', e => { e.preventDefault(); stopSearch(); }); // Esc
 $('searchForm').addEventListener('submit', e => { state.link = null; onSubmit(e); });
 $('addPerson').addEventListener('click', () => {
   if (state.persons.length >= MAX_PERSONS) return;

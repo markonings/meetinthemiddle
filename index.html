@@ -76,6 +76,14 @@
 
     <div id="status" class="status" role="status" aria-live="polite" hidden></div>
 
+    <dialog id="searching" class="searching" aria-label="Bezig met zoeken">
+      <span class="halves busy" aria-hidden="true"></span>
+      <p id="searchMsg" class="searching-msg" role="status" aria-live="polite"></p>
+      <div id="searchSteps" class="steps" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <p id="searchSlow" class="searching-slow" role="status" hidden>Dit duurt iets langer dan normaal. We zijn nog bezig.</p>
+      <button type="button" id="stopBtn" class="searching-stop">Stoppen</button>
+    </dialog>
+
     <section id="results" class="results" hidden aria-labelledby="resTitle">
       <div id="balance" class="balance"></div>
 
