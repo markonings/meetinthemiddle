@@ -1,0 +1,109 @@
+<!-- @dsCard group="Componenten" viewport="1080x2400" name="Document: tabel, cijfers, grafieken, kaders" -->
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Documentelementen</title>
+<link rel="stylesheet" href="../styles.css">
+<style>
+  main { max-width: 1080px; margin: auto; padding: 32px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 16px; align-items: start; }
+  section > h2.mitm-heading { margin: 0 0 16px; font-size: 1.75rem; } p { margin: 0; }
+</style>
+</head>
+<body>
+<main>
+<section>
+  <h2 class="mitm-heading">Tabel</h2>
+  <div class="mitm-table-wrap" tabindex="0" role="region" aria-label="Tabel"><table class="mitm-table">
+    <caption>Samen bouwen is de beste ruil</caption>
+    <thead><tr><th scope="col">Aanpak</th><th scope="col">Voor wie</th><th scope="col" class="num">Weken</th><th scope="col" class="num">Kosten</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Alles zelf doen</th><td>Team met tijd over</td><td class="num">16</td><td class="num">€ 8.000</td></tr>
+      <tr class="is-focus"><th scope="row">Samen bouwen</th><td>Team dat wil leren</td><td class="num">8</td><td class="num">€ 14.500</td></tr>
+      <tr><th scope="row">Uitbesteden</th><td>Team zonder tijd</td><td class="num">6</td><td class="num">€ 27.000</td></tr>
+    </tbody>
+    <tfoot><tr><th scope="row">Verschil</th><td>Duurste en goedkoopste</td><td class="num">10</td><td class="num">€ 19.000</td></tr></tfoot>
+  </table></div>
+</section>
+<section>
+  <h2 class="mitm-heading">Kerncijfers</h2>
+  <div class="mitm-figures">
+    <div class="mitm-stat mitm-stat--sm mitm-stat--blue"><span class="mitm-stat-value">16</span><span class="mitm-stat-label">weken nu</span></div>
+    <div class="mitm-stat mitm-stat--sm mitm-stat--blue is-focus"><span class="mitm-stat-value">8</span><span class="mitm-stat-label">weken straks</span></div>
+    <div class="mitm-stat mitm-stat--sm mitm-stat--blue"><span class="mitm-stat-value">50%</span><span class="mitm-stat-label">minder doorlooptijd</span></div>
+  </div>
+</section>
+<section>
+  <h2 class="mitm-heading">Grafieken</h2>
+  <div class="two">
+  <figure class="mitm-chart">
+    <figcaption>Alleen uitbesteden is sneller<small>Weken doorlooptijd per aanpak</small></figcaption>
+    <dl class="mitm-bars">
+      <dt>Alles zelf doen</dt><dd style="--v:100" data-tip="Alles zelf doen: 16 weken" tabindex="0"><span>16</span></dd>
+      <dt>Samen bouwen</dt><dd class="is-focus" style="--v:50" data-tip="Samen bouwen: 8 weken" tabindex="0"><span>8</span></dd>
+      <dt>Uitbesteden</dt><dd style="--v:37.5" data-tip="Uitbesteden: 6 weken" tabindex="0"><span>6</span></dd>
+    </dl>
+    <p class="source">Voorbeeldcijfers.</p>
+  </figure>
+  <figure class="mitm-chart">
+    <figcaption>In april kwam de piek<small>Aantal aanmeldingen per maand</small></figcaption>
+    <ul class="mitm-columns">
+      <li style="--v:35" data-tip="Januari: 42" tabindex="0">42<small>jan</small></li>
+      <li style="--v:48.3" data-tip="Februari: 58" tabindex="0">58<small>feb</small></li>
+      <li style="--v:59.2" data-tip="Maart: 71" tabindex="0">71<small>mrt</small></li>
+      <li class="is-focus" style="--v:100" data-tip="April: 120" tabindex="0">120<small>apr</small></li>
+      <li style="--v:80" data-tip="Mei: 96" tabindex="0">96<small>mei</small></li>
+    </ul>
+    <p class="source">Voorbeeldcijfers.</p>
+  </figure>
+  <figure class="mitm-chart">
+    <figcaption>Bijna de helft van de tijd gaat naar bouwen<small>Verdeling van de uren, in procenten</small></figcaption>
+    <ul class="mitm-legend">
+      <li style="--c:var(--chart-1)">Bouwen</li><li style="--c:var(--chart-2)">Ontwerp</li><li style="--c:var(--chart-3)">Testen</li><li style="--c:var(--chart-4)">Overleg</li>
+    </ul>
+    <ul class="mitm-share">
+      <li style="--v:46;--c:var(--chart-1)" data-tip="Bouwen: 46%" tabindex="0">46%</li>
+      <li style="--v:24;--c:var(--chart-2)" data-tip="Ontwerp: 24%" tabindex="0">24%</li>
+      <li style="--v:18;--c:var(--chart-3)" data-tip="Testen: 18%" tabindex="0">18%</li>
+      <li style="--v:12;--c:var(--chart-4)" data-tip="Overleg: 12%" tabindex="0">12%</li>
+    </ul>
+    <p class="source">Voorbeeldcijfers.</p>
+  </figure>
+  <figure class="mitm-chart">
+    <figcaption>Nieuw haalde oud in februari in<small>Gebruikers per maand</small></figcaption>
+    <svg class="mitm-line" viewBox="0 0 410 220" role="group" aria-label="Lijngrafiek: nieuw groeit van 20 naar 96, oud van 30 naar 44"><path class="grid" d="M36 190H326"/><text x="28" y="194" text-anchor="end">0</text><path class="grid" d="M36 110H326"/><text x="28" y="114" text-anchor="end">50</text><path class="grid" d="M36 30H326"/><text x="28" y="34" text-anchor="end">100</text><text x="36" y="214" text-anchor="middle">jan</text><text x="94" y="214" text-anchor="middle">feb</text><text x="152" y="214" text-anchor="middle">mrt</text><text x="210" y="214" text-anchor="middle">apr</text><text x="268" y="214" text-anchor="middle">mei</text><text x="326" y="214" text-anchor="middle">jun</text><g style="--c:var(--chart-1)"><polyline class="series" points="36,158 94,135.6 152,124.4 210,94 268,65.2 326,36.4"/><circle class="dot" cx="326" cy="36.4" r="5"/><text class="end" x="338" y="40.4">Nieuw 96</text></g><g style="--c:var(--chart-rest)"><polyline class="series" points="36,142 94,137.2 152,134 210,129.2 268,124.4 326,119.6"/><circle class="dot" cx="326" cy="119.6" r="5"/><text class="end" x="338" y="123.6">Oud 44</text></g><rect x="7" y="10" width="58" height="190" fill="transparent" tabindex="0" data-tip="jan: nieuw 20, oud 30"/><rect x="65" y="10" width="58" height="190" fill="transparent" tabindex="0" data-tip="feb: nieuw 34, oud 33"/><rect x="123" y="10" width="58" height="190" fill="transparent" tabindex="0" data-tip="mrt: nieuw 41, oud 35"/><rect x="181" y="10" width="58" height="190" fill="transparent" tabindex="0" data-tip="apr: nieuw 60, oud 38"/><rect x="239" y="10" width="58" height="190" fill="transparent" tabindex="0" data-tip="mei: nieuw 78, oud 41"/><rect x="297" y="10" width="58" height="190" fill="transparent" tabindex="0" data-tip="jun: nieuw 96, oud 44"/></svg>
+    <p class="source">Voorbeeldcijfers.</p>
+  </figure>
+  </div>
+</section>
+<section>
+  <h2 class="mitm-heading">Kaders en citaat</h2>
+  <div class="two">
+  <div class="mitm-group"><div class="mitm-callout"><b>Goed om te weten</b>Een kader bevat één gedachte die ook los te lezen is.</div><div class="mitm-callout mitm-callout--focus"><b>Ons advies</b>Begin met samen bouwen.</div><div class="mitm-callout mitm-callout--blue"><b>Uitgelicht</b>Voor een onderbreking in lange tekst.</div><div class="mitm-callout mitm-callout--bad"><b>Let op</b>Alleen voor een echt risico.</div></div>
+  <figure class="mitm-quote">
+    <blockquote>Een plan is pas af als iedereen het <em>in één zin</em> kan navertellen</blockquote>
+    <figcaption>Vuistregel voor dit sjabloon</figcaption>
+  </figure>
+  </div>
+</section>
+<section>
+  <h2 class="mitm-heading">Stappen en lijst</h2>
+  <ol class="mitm-list mitm-list--steps mitm-group">
+    <li><span><b>Kies het doel.</b> De opdrachtgever, vóór 1 maart.</span></li>
+    <li><span><b>Bouw de eerste versie.</b> Het team, in acht weken.</span></li>
+    <li><span><b>Besluit over het vervolg.</b> Samen, op basis van de test.</span></li>
+  </ol>
+</section>
+<section>
+  <h2 class="mitm-heading">Tekst en beeld</h2>
+  <div class="two">
+  <div><p class="mitm-lead">Een inleiding is één alinea in een grotere maat.</p><p style="margin-top:12px">Gewone tekst blijft rustig, met een <a class="mitm-link" href="#">link</a> waar dat helpt.</p><p class="mitm-numeral" style="margin-top:32px">01</p></div>
+  <figure class="mitm-figure"><img src="../assets/imagery/beeld-raster.svg" alt=""><figcaption>Bijschrift: wat je ziet en waarom het ertoe doet.</figcaption></figure>
+  </div>
+</section>
+</main>
+<script src="tip.js"></script>
+</body>
+</html>

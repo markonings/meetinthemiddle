@@ -1,0 +1,110 @@
+/* Elementen voor pagina's, rapporten en slides. Alleen HTML en klassen, geen React nodig.
+   Maten in em, zodat dezelfde tabel werkt op scherm, op A4 en op een slide. */
+
+/* ── Tekst ── */
+.mitm-lead { font-size: 1.25em; font-weight: 500; line-height: 1.38; text-wrap: pretty; }
+.mitm-label { font-size: .875em; font-weight: 700; }
+.mitm-caption { font-size: .8125em; color: var(--text-secondary); }
+.mitm-link { color: var(--text-accent); font-weight: 600; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.mitm-link:hover { text-decoration-thickness: 3px; }
+.mitm-numeral { font-family: var(--font-display); font-size: var(--text-6xl); font-weight: 900; font-stretch: 122%; letter-spacing: -.03em; line-height: .8; color: var(--text-accent); }
+
+.mitm-on-blue .mitm-link { color: #fff; }
+
+/* ── Lijst: elk punt een vlak ── */
+.mitm-list { margin: 0; padding: 0; list-style: none; counter-reset: n; }
+.mitm-list > li { padding: .85em 1.2em; background: var(--surface-card); }
+.mitm-on-blue .mitm-list { --text-accent: #fff; }
+.mitm-on-blue .mitm-list > li { background: var(--mitm-blue-hover); }
+.mitm-list--steps > li { display: grid; grid-template-columns: 2.2em 1fr; align-items: baseline; }
+.mitm-list--steps > li::before { counter-increment: n; content: counter(n); font-family: var(--font-display); font-size: 1.4em; font-weight: 900; font-stretch: 80%; color: var(--text-accent); }
+
+/* ── Tabel: rijen zijn vlakken met een kier van 4px, geen lijnen ── */
+.mitm-table-wrap { overflow-x: auto; }
+.mitm-table { width: 100%; border-collapse: separate; border-spacing: 0 var(--gap-group); font-variant-numeric: tabular-nums; line-height: 1.35; }
+.mitm-table caption { padding: 0 0 .6em; text-align: left; font-weight: 800; font-size: 1.125em; }
+.mitm-table :is(th, td) { padding: .8em 1.1em; text-align: left; vertical-align: baseline; }
+.mitm-table tbody :is(th, td), .mitm-table tfoot :is(th, td) { background: var(--surface-card); }
+.mitm-table thead th { padding-block: .3em .5em; font-size: .875em; font-weight: 700; color: var(--text-secondary); vertical-align: bottom; }
+.mitm-table tbody th { font-weight: 800; }
+.mitm-table .num { text-align: right; white-space: nowrap; }
+.mitm-table :is(tbody, tfoot) tr > :first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.mitm-table :is(tbody, tfoot) tr > :last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.mitm-table tbody tr:first-child > :first-child { border-top-left-radius: var(--radius-lg); }
+.mitm-table tbody tr:first-child > :last-child { border-top-right-radius: var(--radius-lg); }
+.mitm-table > :last-child tr:last-child > :first-child { border-bottom-left-radius: var(--radius-lg); }
+.mitm-table > :last-child tr:last-child > :last-child { border-bottom-right-radius: var(--radius-lg); }
+/* De ene rij waar het om gaat. */
+.mitm-table tr.is-focus > * { background: var(--mitm-pink); color: var(--mitm-ink); }
+.mitm-table tfoot :is(th, td) { background: var(--selected); color: var(--selected-text); font-weight: 800; }
+.mitm-table--dense :is(th, td) { padding: .45em .9em; }
+.mitm-on-blue .mitm-table tbody tr:not(.is-focus) > * { background: var(--mitm-blue-hover); }
+
+/* ── Kerncijfers: twee tot vier vlakken naast elkaar ── */
+.mitm-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(9em, 1fr)); gap: var(--gap-group); }
+.mitm-figures > * { padding: 1.3em 1.25em; border-radius: var(--radius-sm); background: var(--surface-card); }
+.mitm-figures > :first-child { border-radius: var(--radius-xl) var(--radius-sm) var(--radius-sm) var(--radius-xl); }
+.mitm-figures > :last-child { border-radius: var(--radius-sm) var(--radius-xl) var(--radius-xl) var(--radius-sm); }
+.mitm-figures .is-focus { background: var(--mitm-pink); --text-accent: var(--mitm-ink); --text-secondary: var(--mitm-ink); }
+
+@media screen and (max-width: 560px) {   /* onder elkaar, als groep */
+  .mitm-figures { grid-template-columns: 1fr; }
+  .mitm-figures > :first-child { border-radius: var(--radius-xl) var(--radius-xl) var(--radius-sm) var(--radius-sm); }
+  .mitm-figures > :last-child { border-radius: var(--radius-sm) var(--radius-sm) var(--radius-xl) var(--radius-xl); }
+}
+
+/* ── Kader ── */
+.mitm-callout { padding: 1.25em 1.5em; border-radius: var(--radius-lg); background: var(--surface-card-2); }
+.mitm-callout > :first-child { margin-top: 0; } .mitm-callout > :last-child { margin-bottom: 0; }
+.mitm-callout b:first-child { display: block; margin-bottom: .2em; font-size: 1.125em; font-weight: 800; }
+.mitm-callout--focus { background: var(--mitm-pink); color: var(--mitm-ink); --text-accent: var(--mitm-ink); }
+.mitm-callout--blue { background: var(--mitm-blue); color: #fff; --text-accent: #fff; }
+.mitm-callout--bad { background: var(--bad-surface); color: var(--bad); }
+
+/* ── Citaat ── */
+.mitm-quote { margin: 0; padding: 1.6em 1.75em; border-radius: var(--radius-xl); background: var(--mitm-blue); color: #fff; }
+.mitm-quote blockquote { margin: 0; font-family: var(--font-display); font-size: 1.75em; font-weight: 850; font-stretch: 88%; letter-spacing: -.02em; line-height: 1.08; text-wrap: balance; }
+.mitm-quote em { font-style: normal; color: var(--mitm-pink); }
+.mitm-quote figcaption { margin-top: 1.1em; font-weight: 600; }
+
+/* ── Beeld ── */
+.mitm-figure { margin: 0; }
+.mitm-figure img { display: block; width: 100%; border-radius: var(--radius-xl); object-fit: cover; }
+.mitm-figure figcaption { padding: .7em .3em 0; font-size: .8125em; color: var(--text-secondary); }
+
+/* ── Grafieken: in een vlak, met titel die de conclusie geeft en een bron ── */
+.mitm-chart { margin: 0; padding: 1.4em 1.5em; border-radius: var(--radius-xl); background: var(--surface-card); color: var(--text-primary); }
+.mitm-chart > figcaption { margin-bottom: 1.1em; font-size: 1.125em; font-weight: 800; line-height: 1.2; }
+.mitm-chart > figcaption small { display: block; margin-top: .3em; font-size: .75em; font-weight: 500; color: var(--text-secondary); }
+.mitm-chart .source { margin: 1.1em 0 0; font-size: .8125em; color: var(--text-secondary); }
+.mitm-legend { display: flex; flex-wrap: wrap; gap: .3em 1.2em; margin: 0 0 1em; padding: 0; list-style: none; font-size: .875em; font-weight: 600; }
+.mitm-legend li::before { content: ''; display: inline-block; width: .8em; height: .8em; margin-right: .45em; border-radius: 4px; background: var(--c, var(--chart-1)); vertical-align: -.06em; }
+/* Balken: --v is de waarde van 0 tot 100 op één gedeelde schaal. */
+.mitm-bars { display: grid; grid-template-columns: max-content 1fr; gap: .7em 1em; align-items: center; margin: 0; }
+.mitm-bars dt { font-weight: 600; }
+.mitm-bars dd { display: flex; align-items: center; gap: .6em; margin: 0; padding-right: 3.6em; font-weight: 800; font-variant-numeric: tabular-nums; }
+.mitm-bars dd::before { content: ''; flex: none; width: calc(var(--v) * 1%); height: 20px; border-radius: 0 6px 6px 0; background: var(--c, var(--chart-rest)); }
+.mitm-bars dd > span { margin-right: -3.6em; white-space: nowrap; }
+.mitm-bars .is-focus { --c: var(--chart-1); }
+/* Kolommen */
+.mitm-columns { display: flex; align-items: flex-end; gap: 8%; height: 12em; margin: 0; padding: 0 2% 1.9em; list-style: none; background: linear-gradient(var(--border-hairline), var(--border-hairline)) 0 calc(100% - 1.9em) / 100% 1px no-repeat; }
+.mitm-columns li { position: relative; flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; font-weight: 800; font-variant-numeric: tabular-nums; }
+.mitm-columns li::after { content: ''; width: 100%; max-width: 24px; height: calc((100% - 1.6em) * var(--v) / 100); margin-top: .25em; border-radius: 6px 6px 0 0; background: var(--c, var(--chart-rest)); }
+.mitm-columns li.is-focus { --c: var(--chart-1); }
+.mitm-columns small { position: absolute; top: calc(100% + .5em); font-size: .875em; font-weight: 600; color: var(--text-secondary); white-space: nowrap; }
+/* Verdeling van één geheel; --v telt op tot 100. */
+.mitm-share { display: flex; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.mitm-share li { flex: var(--v) 1 0; min-width: 0; height: 28px; padding: 0 8px; border-radius: 6px; background: var(--c); color: var(--chart-on); font-size: 14px; font-weight: 800; line-height: 28px; }
+/* Lijn: eigen svg, met deze klassen */
+.mitm-line { display: block; width: 100%; height: auto; overflow: visible; font: 600 13px var(--font-sans); }
+.mitm-line .grid { stroke: var(--border-hairline); stroke-width: 1; }
+.mitm-line .series { fill: none; stroke: var(--c, var(--chart-1)); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.mitm-line .dot { fill: var(--c, var(--chart-1)); stroke: var(--surface-card); stroke-width: 2; }
+.mitm-line text { fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.mitm-line .end { fill: var(--text-primary); font-weight: 800; }
+/* Uitleg bij aanwijzen of focus: data-tip="…" tabindex="0" */
+@media screen {
+  .mitm-chart [data-tip] { position: relative; }
+  .mitm-chart [data-tip]:is(:hover, :focus-visible)::before { filter: brightness(.9); }
+  .mitm-tip { position: fixed; z-index: 50; max-width: 260px; padding: 8px 14px; border-radius: 14px; background: var(--selected); color: var(--selected-text); font: 600 14px/1.35 var(--font-sans); pointer-events: none; }
+}

@@ -66,4 +66,5 @@ Draai `npm run versie` voor elke commit die `index.html`, `style.css` of `src/` 
 - `src/app.js`: kaart en interactie
 - `data/places.json`: plaatsen in NL, BE en LU vanaf 5.000 inwoners
 - `docs/`: review en vervolgplan
+- `claude-kit/`: de stijl van de app als skills voor Claude (tokens, componenten, tabellen, grafieken, slides, rapporten); zie [claude-kit/README.md](claude-kit/README.md)
 - `tests/`: unit tests voor `core.js`
