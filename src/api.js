@@ -1,5 +1,5 @@
 // Alle netwerkverzoeken. Uitsluitend open diensten zonder API-sleutel.
-import { VENUE_TYPES, normalizeVenue, dedupeVenues, normalizeEetVenue } from './core.js?v=13a29e08';
+import { VENUE_TYPES, normalizeVenue, dedupeVenues, normalizeEetVenue } from './core.js?v=b9da900e';
 
 const PHOTON = 'https://photon.komoot.io';
 const OSRM = profile => `https://routing.openstreetmap.de/routed-${profile}`;
@@ -255,7 +255,7 @@ export async function fetchTowns(center, radius, opts) {
   if (BENELUX(center)) {
     placesPromise ??= fetchRetry('De plaatsenlijst', new URL('../data/places.json', import.meta.url)).catch(err => { placesPromise = null; throw err; });
     const { places } = await placesPromise;
-    const { haversine } = await import('./core.js?v=13a29e08');
+    const { haversine } = await import('./core.js?v=b9da900e');
     return places
       .map(([name, lat, lon, population]) => ({ name, lat, lon, population, kind: kindFor(population) }))
       .filter(t => haversine(center, t) <= radius);

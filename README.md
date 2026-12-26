@@ -67,3 +67,7 @@ Draai `npm run versie` voor elke commit die `index.html`, `style.css` of `src/` 
 - `data/places.json`: plaatsen in NL, BE en LU vanaf 5.000 inwoners
 - `docs/`: review en vervolgplan
 - `tests/`: unit tests voor `core.js`
+
+## Metingen
+
+Na akkoord meet de app met Google Analytics via `/meten.js` uit `markonings.github.io`: `zoeken_gestart`, `resultaat_getoond`, `plek_aangeklikt`, `gedeeld`, `uitnodiging_geopend`. Nooit plaatsen, namen of deellinks meesturen: vertrekplaatsen staan achter het # in het adres. Lokaal ontbreekt `/meten.js` en meet de app niets.

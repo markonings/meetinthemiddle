@@ -3,11 +3,13 @@ import {
   haversine, centroid, splitFraction, weightedCenter, maxSpread, fmtDist, fmtMin, timeMidpoint, transitHub, decodePolyline,
   isOpenAt, qualityScore, kidSignals, accessSignals, businessScore, passesFilters, fairness, rankTowns, recommendScore, sortVenues, normalizeVenue,
   buildIcs, encodeState, decodeState, mergeSources, arcPoints, adjustedRating, fmtGrade, isTakeaway, kidScore, walkEstimate
-} from './core.js?v=13a29e08';
-import { ServiceError, geocode, reverseGeocode, osrmRoute, osrmTable, transitPlan, fetchVenues, fetchBusiness, fetchTowns, fetchEetnu, pool } from './api.js?v=13a29e08';
+} from './core.js?v=b9da900e';
+import { ServiceError, geocode, reverseGeocode, osrmRoute, osrmTable, transitPlan, fetchVenues, fetchBusiness, fetchTowns, fetchEetnu, pool } from './api.js?v=b9da900e';
 
 const L = window.L;
 const $ = id => document.getElementById(id);
+// Metingen lopen via /meten.js van de hoofdsite, alleen na akkoord. Nooit plaatsen, namen of links meesturen.
+const meet = (naam, data) => window.meet?.(naam, data);
 const VENUE_RADII = [1500, 3000];  // rond het centrum van de gekozen plaats
 const KIDS_RADII = [1500, 3000, 5000]; // kidsproof is schaars: liever iets verder dan een matige gok
 const BUSINESS_RADII = [5000, 10000]; // hotels liggen vaak buiten de stad, bij een afrit
@@ -597,6 +599,7 @@ async function onSubmit(e) {
   state.link = null;
   state.town = null;
   state.venues = [];
+  meet('zoeken_gestart', { aantal_personen: filled.length });
   saveHash(wanted || {});
   document.body.classList.add('has-results');
   setEditing(false);
@@ -645,6 +648,7 @@ async function onSubmit(e) {
     state.skipped = [];
     await loadVenues(state.towns[0], { fit: true });
   });
+  if (state.venues.length) meet('resultaat_getoond', { aantal_plekken: state.venues.length });
   const proposed = state.venues.find(v => v.proposed);
   if (proposed) selectVenue(proposed.id);
 }
@@ -1003,7 +1007,7 @@ function renderVenues({ fit = false } = {}) {
   $('resList').replaceChildren(...visible.map((v, i) => renderItem(v, i, when)));
   visible.forEach((v, i) => {
     const mk = L.marker([v.lat, v.lon], { icon: pin(`pin-v${i === 0 ? ' top' : ''}`, String(i + 1), i === 0 ? 34 : 28), title: v.name, zIndexOffset: i === 0 ? 400 : 100 - i })
-      .on('click', () => selectVenue(v.id, { scroll: true }))
+      .on('click', () => { meet('plek_aangeklikt', { via: 'kaart' }); selectVenue(v.id, { scroll: true }); })
       .addTo(layers.venues);
     venueMarkers.set(v.id, { mk, index: i });
   });
@@ -1129,8 +1133,8 @@ function renderItem(v, i, when) {
   actions.append(cal, share);
   li.append(actions);
 
-  li.addEventListener('click', () => { selectVenue(v.id); scrollToMap(); });
-  li.addEventListener('keydown', e => { if (e.target === li && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectVenue(v.id); scrollToMap(); } });
+  li.addEventListener('click', () => { meet('plek_aangeklikt', { via: 'lijst' }); selectVenue(v.id); scrollToMap(); });
+  li.addEventListener('keydown', e => { if (e.target === li && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); meet('plek_aangeklikt', { via: 'lijst' }); selectVenue(v.id); scrollToMap(); } });
   return li;
 }
 
@@ -1196,7 +1200,8 @@ function saveHash(link) {
 }
 const appUrl = hash => `${location.origin}${location.pathname}#${hash}`;
 
-async function share({ title, text, url }) {
+async function share({ title, text, url, soort }) {
+  meet('gedeeld', { soort });
   const full = url ? `${text}\n\n${url}` : text;
   if (navigator.share) {
     try { await navigator.share({ title, text: full }); return; } catch (err) { if (err.name === 'AbortError') return; }
@@ -1224,7 +1229,7 @@ function shareVenue(v) {
     '',
     `Route: ${gmapsUrl(v)}`
   ].filter(x => x != null).join('\n');
-  share({ title: `Afspreken bij ${v.name}`, text, url: appUrl(currentHash({ venue: v })) });
+  share({ soort: 'plek', title: `Afspreken bij ${v.name}`, text, url: appUrl(currentHash({ venue: v })) });
 }
 
 function shareTop3() {
@@ -1232,7 +1237,7 @@ function shareTop3() {
   if (!top.length) return;
   const lines = top.map((v, k) => `${k + 1}. ${v.name}${v.address ? `, ${v.address}` : ''}\n   ${(v.times || []).map((t, i) => `${personName(i)} ${fmtMin(t)}`).join(', ')}`);
   const text = [`Waar spreken we af ${whereText()}? ${fmtWhen(getWhen())}.`, 'Antwoord met 1, 2 of 3.', '', ...lines].join('\n');
-  share({ title: 'Waar spreken we af?', text, url: appUrl(currentHash()) });
+  share({ soort: 'top3', title: 'Waar spreken we af?', text, url: appUrl(currentHash()) });
 }
 
 function invite() {
@@ -1242,7 +1247,7 @@ function invite() {
   const own = state.modes.filter((_, i) => state.persons[i]);
   const modes = [...own, own[0]]; // de ander kan het eigen vervoer nog kiezen
   const text = `Zullen we afspreken, ergens halverwege? Ik kom uit ${short(me)}. Vul via deze link in waar je vandaan komt en hoe je reist, dan zie je meteen waar we kunnen afspreken.`;
-  share({ title: 'Afspreken in het midden', text, url: appUrl(currentHash({ persons, modes, invite: true, town: null, venue: null })) });
+  share({ soort: 'uitnodiging', title: 'Afspreken in het midden', text, url: appUrl(currentHash({ persons, modes, invite: true, town: null, venue: null })) });
 }
 
 function downloadIcs(v) {
@@ -1276,6 +1281,7 @@ function applyHash() {
   refreshGroups();
   drawPeople();
   if (s.invite) {
+    meet('uitnodiging_geopend');
     const from = state.persons.filter(Boolean).map(short).join(', ');
     $('inviteBanner').textContent = `Je bent uitgenodigd om af te spreken${from ? ` met iemand uit ${from}` : ''}. Vul je eigen plaats in, kies hoe je reist en klik op zoeken.`;
     $('inviteBanner').hidden = false;
@@ -1311,7 +1317,7 @@ $('exampleBtn').addEventListener('click', () => {
 });
 $('moreBtn').addEventListener('click', () => { state.shown += PAGE_SIZE; renderVenues(); });
 $('shareTop3').addEventListener('click', shareTop3);
-$('shareSearchBtn').addEventListener('click', () => share({ title: 'Meet in the Middle', text: 'Waar spreken we af? Hier zie je de opties halverwege:', url: appUrl(currentHash()) }));
+$('shareSearchBtn').addEventListener('click', () => share({ soort: 'zoekopdracht', title: 'Meet in the Middle', text: 'Waar spreken we af? Hier zie je de opties halverwege:', url: appUrl(currentHash()) }));
 
 /** Komt deze pagina uit de cache terwijl er een nieuwere is? Dan één keer verversen, zolang er nog niets is ingevuld. */
 async function checkVersion() {
