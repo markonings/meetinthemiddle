@@ -33,8 +33,8 @@ test('decodePolyline (Google-voorbeeld)', () => {
 });
 
 test('openingstijden: gangbare notaties', () => {
-  // 2026-12-26 is een zaterdag.
-  const sat = (h, m = 0) => new Date(2026, 11, 26, h, m);
+  // 2027-01-09 is een gewone zaterdag.
+  const sat = (h, m = 0) => new Date(2027, 0, 9, h, m);
   assert.equal(isOpenAt('Mo-Fr 09:00-17:00; Sa 10:00-16:00; Su off', sat(12)), true);
   assert.equal(isOpenAt('Mo-Fr 09:00-17:00; Sa 10:00-16:00', sat(17)), false);
   assert.equal(isOpenAt('Mo-Fr 09:00-17:00', sat(12)), false);
@@ -104,14 +104,14 @@ test('kidSignals: speeltuin, pannenkoeken en Eet.nu-labels', () => {
 test('Eet.nu samenvoegen met OSM op kernnaam en afstand', () => {
   const osm = [{ id: 'node/1', name: 'Eetcafé De Kleine', lat: 52.5, lon: 6.08 }];
   const eet = [
-    normalizeEetVenue({ id: 9, name: 'De Kleine', category: 'Dutch', rating: 84, counters: { reviews: 225 }, geolocation: { latitude: 52.5004, longitude: 6.0801 }, url: 'u' }),
+    normalizeEetVenue({ id: 9, name: 'De Kleine', category: 'Dutch', rating: 84, counters: { reviews: 225 }, geolocation: { latitude: 52.5004, longitude: 6.0801 }, url: 'https://u' }),
     normalizeEetVenue({ id: 10, name: 'De Kleine', category: 'Dutch', rating: 70, counters: { reviews: 3 }, geolocation: { latitude: 52.6, longitude: 6.2 } }),
     normalizeEetVenue({ id: 11, name: 'Os en Peper', category: 'French', rating: 91, counters: { reviews: 28 }, geolocation: { latitude: 52.51, longitude: 6.09 } })
   ];
   const out = mergeSources(osm, eet);
   assert.equal(out.length, 3);
   assert.equal(out[0].rating, 84);
-  assert.equal(out[0].eetUrl, 'u');
+  assert.equal(out[0].eetUrl, 'https://u');
   assert.equal(normName('Grand Café de Kroon'), 'kroon');
   assert.equal(normalizeEetVenue({ id: 1, name: 'x', geolocation: {} }), null);
 });
@@ -203,7 +203,7 @@ test('zakelijk: ketens en hotels zonder cijfer mogen, slecht beoordeeld niet', (
 
 test('wat en met wie: combineren, oude links, zonder kids', async () => {
   const { composeOccasion, OCCASIONS, COMPANY } = await import('../src/core.js');
-  assert.deepEqual(Object.values(OCCASIONS).map(o => o.label), ['Ontbijt', 'Koffie', 'Lunch', 'Terras', 'Borrel', 'Diner', 'Cocktails']);
+  assert.deepEqual(Object.values(OCCASIONS).map(o => o.label), ['Ontbijt', 'Koffie', 'Lunch', 'High tea', 'Terras', 'Borrel', 'Diner', 'Cocktails', 'Uitje']);
   assert.deepEqual(Object.values(COMPANY).map(o => o.label), ['Zakelijk', 'Kidsproof', 'Zonder kids']);
   assert.equal(composeOccasion('dinner').title, 'Diner');
   assert.equal(composeOccasion('dinner', 'business').title, 'Zakelijk diner');

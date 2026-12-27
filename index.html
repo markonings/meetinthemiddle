@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="nl" data-versie="4fd02e74">
+<html lang="nl" data-versie="7d6a76b9">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com https://www.googletagmanager.com; style-src 'self' 'unsafe-inline' https://unpkg.com; font-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org https://unpkg.com https://www.googletagmanager.com https://*.google-analytics.com; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://api.eet.nu https://photon.komoot.io https://routing.openstreetmap.de https://api.transitous.org https://overpass-api.de https://overpass.private.coffee https://overpass.kumi.systems; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org https://www.googletagmanager.com https://*.google-analytics.com; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://api.eet.nu https://photon.komoot.io https://routing.openstreetmap.de https://api.transitous.org https://overpass-api.de https://overpass.private.coffee https://overpass.kumi.systems; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Meet in the Middle: afspreken halverwege</title>
   <meta name="description" content="Vind een plaats halverwege waar iedereen ongeveer even lang onderweg is, en de leukste plekken daar. Met auto, fiets of OV, ook met kinderen of met een groep.">
@@ -14,8 +14,8 @@
   <meta name="theme-color" content="#2b36ff">
   <link rel="preload" href="fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-  <link rel="stylesheet" href="style.css?v=4fd02e74">
+  <link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css">
+  <link rel="stylesheet" href="style.css?v=7d6a76b9">
 </head>
 <body>
 <div class="layout">
@@ -29,6 +29,14 @@
       <div class="trip-t"><strong id="tripTitle"></strong><span id="tripSub"></span></div>
       <button type="button" id="editBtn" class="pill" aria-expanded="false" aria-controls="searchForm">Wijzig</button>
     </div>
+
+    <section id="ballot" class="ballot" aria-labelledby="ballotTitle" hidden>
+      <h2 id="ballotTitle" class="h2">Waar spreken we af?</h2>
+      <p id="ballotWhen"></p>
+      <div id="ballotList" class="ballot-list" role="group" aria-label="Kies een of meer plekken"></div>
+      <button type="button" id="ballotSend" class="primary" disabled>Stuur je stem naar de groep</button>
+      <p class="help">Kies alles wat voor jou kan. Je stem gaat als bericht naar je eigen chat, wij bewaren hem niet. <button type="button" id="ballotAll" class="text-btn">Of bekijk de plekken met reistijden.</button></p>
+    </section>
 
     <form id="searchForm" class="panel" novalidate>
       <div id="intro" class="intro">
@@ -68,12 +76,17 @@
           <legend class="lbl">Wensen</legend>
           <div class="chips" id="filterGroup"></div>
         </fieldset>
+        <fieldset>
+          <legend class="lbl">Langste reistijd</legend>
+          <div id="limitGroup" class="limits"></div>
+        </fieldset>
       </details>
 
       <p id="formError" class="error" role="alert" hidden></p>
       <button type="submit" id="findBtn" class="primary">Zoek het midden</button>
     </form>
 
+    <p id="announce" class="sr-only" role="status" aria-live="polite"></p>
     <div id="status" class="status" role="status" aria-live="polite" hidden></div>
 
     <dialog id="searching" class="searching" aria-label="Bezig met zoeken">
@@ -104,7 +117,7 @@
 
       <div id="shareBar" class="share-bar">
         <button type="button" id="shareTop3" class="primary">Stuur de top 3 naar de groep</button>
-        <p class="help">Iedereen antwoordt met 1, 2 of 3. Werkt in WhatsApp, Signal en sms. <button type="button" id="shareSearchBtn" class="text-btn">Of deel de hele zoekopdracht.</button></p>
+        <p class="help">Iedereen stemt via de link of antwoordt met een nummer. Werkt in WhatsApp, Signal en sms. <button type="button" id="shareSearchBtn" class="text-btn">Of deel de hele zoekopdracht.</button></p>
       </div>
     </section>
 
@@ -122,11 +135,12 @@
   <section class="map-col" aria-label="Kaart">
     <div id="map"></div>
     <p class="map-hint" id="mapHint" hidden>Versleep het midden om elders te zoeken</p>
+    <button type="button" id="hereBtn" class="here" title="Zoek rond het midden van de kaart" hidden>Zoek hier</button>
   </section>
 </div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="vendor/leaflet-1.9.4/leaflet.js"></script>
 <script src="/meten.js" data-gtm="GTM-M2PXWM6B" data-ga="G-BCLNN8EEYC" data-app="meetinthemiddle" data-direct data-vraag="Mag ik met Google Analytics meten hoe deze app wordt gebruikt? Daarvoor worden cookies geplaatst. Je vertrekplaatsen stuur ik niet mee."></script>
-<script type="module" src="src/app.js?v=4fd02e74"></script>
+<script type="module" src="src/app.js?v=7d6a76b9"></script>
 </body>
 </html>

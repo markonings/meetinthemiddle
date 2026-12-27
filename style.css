@@ -51,7 +51,7 @@
 body { margin: 0; background: var(--bg); }
 h1, h2, h3, p { margin: 0; }
 a { color: var(--link); text-underline-offset: 3px; }
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 body:not(.has-results) .side :focus-visible { outline-color: #fff; }
@@ -165,9 +165,7 @@ body.has-results .chips button[aria-pressed=true] { background: var(--on); color
 /* Wat en met wie: gelijke tegels met icoon */
 .tiles { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
 /* Zeven keuzes: vier boven, drie bredere eronder */
-#occasionGroup { grid-auto-flow: row; grid-template-columns: repeat(12, 1fr); }
-#occasionGroup button { grid-column: span 3; }
-#occasionGroup button:nth-child(n+5) { grid-column: span 4; }
+#occasionGroup { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); }
 .tiles button { min-width: 0; min-height: 72px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 0 4px; border: 0; border-radius: 14px; background: var(--field); color: var(--field-text); font-size: .95rem; font-weight: 700; transition: border-radius .4s var(--spring), background .2s; }
 .tiles button:hover { border-radius: 24px; }
 .tiles button[aria-pressed=true] { border-radius: 36px; background: #fff; color: var(--ink); }
@@ -182,6 +180,24 @@ body.has-results .tiles button[aria-pressed=true] { background: var(--on); color
 .more[open] summary::after { transform: rotate(45deg); }
 .opt-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font-size: .92rem; font-weight: 500; }
 .more fieldset { padding-top: 14px; }
+.limits { display: grid; gap: 4px; }
+.limit { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 0 8px 0 14px; border-radius: 14px; background: var(--field); color: var(--field-text); font-weight: 700; }
+.limit span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.limit select { min-height: 48px; max-width: 65%; border: 0; border-radius: 10px; background: transparent; font-weight: 700; }
+.limit option { background: #fff; color: #0b0d2e; }
+.suggestions .none { cursor: default; font-weight: 500; }
+
+/* Stemmen op de top 3 */
+body.voting .panel { display: none; }
+.ballot { padding: 28px 16px 24px; }
+.ballot .h2 { padding: 0; }
+.ballot > p { margin-top: 6px; font-weight: 600; }
+.ballot-list { display: grid; gap: 6px; margin: 18px 0; }
+.ballot-list button { display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 12px 18px; border: 0; border-radius: 18px; background: var(--blue-2); color: #fff; font-size: 1.12rem; font-weight: 700; text-align: left; transition: border-radius .4s var(--spring), background .2s; }
+.ballot-list button[aria-pressed=true] { border-radius: 36px; background: #fff; color: var(--ink); }
+.ballot-list .num { flex-shrink: 0; width: 1.2em; background: none; color: inherit; font-size: 1.6rem; }
+.ballot .primary:disabled { opacity: .6; cursor: not-allowed; }
+.ballot .text-btn { min-height: 0; font-size: inherit; }
 .when { display: flex; gap: 4px; }
 .when input { flex: 2; min-width: 0; min-height: 54px; padding: 0 14px; border: 0; border-radius: 14px; background: var(--field); color: var(--field-text); font-weight: 700; }
 .when input[type=date] { flex: 3; }
@@ -203,7 +219,7 @@ body:not(.has-results) .when input { color-scheme: dark; }
 .searching .halves { width: 60px; height: 56px; gap: 4px; }
 .searching-msg { display: grid; place-items: center; margin: 18px 0; font-size: 1.25rem; line-height: 1.3; font-weight: 800; text-wrap: balance; }
 .steps { width: 100%; margin: 0; padding: 0; list-style: none; text-align: left; }
-.steps li { display: flex; gap: 14px; min-height: 48px; opacity: .65; transition: opacity .3s; }
+.steps li { display: flex; gap: 14px; min-height: 48px; opacity: .8; transition: opacity .3s; }
 .steps li.now, .steps li.done { opacity: 1; }
 .step-dot { flex-shrink: 0; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 8px; background: var(--blue-2); transition: border-radius .4s var(--spring), background .3s; }
 .now .step-dot { border-radius: 50%; background: var(--pink); animation: step 1s ease-in-out infinite alternate; }
@@ -235,6 +251,7 @@ body:not(.has-results) .when input { color-scheme: dark; }
 .bal-time { font-family: var(--display); font-size: 1.3rem; font-weight: 850; font-stretch: 80%; letter-spacing: -.01em; }
 .bal-track { grid-column: 1 / -1; grid-row: 2; display: flex; justify-content: flex-end; height: 18px; border-radius: 9px 0 0 9px; background: var(--bg); border-right: 8px solid var(--pink-2); }
 .bal-bar { width: var(--w); border-radius: 9px 0 0 9px; background: var(--c); transform-origin: left; animation: grow .8s .15s cubic-bezier(.2, .8, .2, 1) both; }
+.bal-last { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; padding: 12px 20px; border-radius: 10px; background: var(--block); font-size: .92rem; font-weight: 600; }
 .bal-foot { padding: 12px 20px 14px; border-radius: 10px 10px 32px 32px; background: var(--block); font-size: .88rem; font-weight: 500; color: var(--text-2); }
 
 .towns-wrap { padding-top: 32px; }
@@ -311,7 +328,8 @@ body.has-results .foot { color: var(--text-2); }
 .map-col .leaflet-control-attribution a { color: inherit; }
 @media (max-width: 899px) { .map-col .leaflet-bottom { bottom: 32px; } }
 .map-hint { position: absolute; z-index: 500; left: 16px; bottom: 20px; max-width: calc(100% - 94px); padding: 12px 18px; border-radius: 99px; background: var(--ink); color: #fff; font-size: .92rem; font-weight: 700; pointer-events: none; }
-@media (max-width: 899px) { .map-hint { bottom: auto; top: max(16px, env(safe-area-inset-top)); font-size: .84rem; } }
+.here { position: absolute; z-index: 500; right: 16px; bottom: 28px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 99px; background: var(--ink); color: #fff; font-size: .92rem; font-weight: 700; }
+@media (max-width: 899px) { .here { bottom: 62px; right: 12px; } .map-hint { bottom: auto; top: max(16px, env(safe-area-inset-top)); font-size: .84rem; } }
 
 .far .icon-pin-v { display: none; }
 .arc { stroke-dasharray: 1; stroke-dashoffset: 0; animation: draw 1.1s cubic-bezier(.4, 0, .1, 1) both; }
@@ -334,6 +352,7 @@ body.has-results .foot { color: var(--text-2); }
   .leaflet-tile-pane { filter: invert(1) grayscale(1) contrast(.8) brightness(.8) sepia(.6) hue-rotate(195deg) saturate(2.2); }
   .map-col .leaflet-bar a, .pin-v:not(.top, .active) { background: #fff; color: var(--ink); }
   .map-hint { background: #fff; color: var(--ink); }
+  .here { background: #fff; color: var(--ink); }
 }
 
 /* De cookiebanner komt van /meten.js en ligt standaard onderaan, precies over de zoekknop. Hier staat hij bovenaan

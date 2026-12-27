@@ -16,11 +16,16 @@ export const OCCASIONS = {
   breakfast: { label: 'Ontbijt', plural: 'Ontbijtplekken',   types: ['cafe'],               eet: /lunchroom|sandwich|bakery|coffee|koffie|breakfast|ontbijt|brunch/i, time: '09:00' },
   coffee:    { label: 'Koffie', plural: 'Koffieplekken',    types: ['cafe'],               eet: /lunchroom|sandwich|bakery|coffee|koffie|pancake|\btea/i, time: '10:30' },
   lunch:     { label: 'Lunch', plural: 'Lunchplekken',     types: ['cafe', 'restaurant'], eet: /./, time: '12:30' },
+  hightea:   { label: 'High tea', plural: 'High-teaplekken', types: ['cafe', 'restaurant'], eet: /./, time: '14:30' },
   terrace:   { label: 'Terras', plural: 'Terrassen',    types: ['cafe', 'restaurant', 'bar', 'pub', 'biergarten'], eet: /./, time: '15:00' },
   drinks:    { label: 'Borrel', plural: 'Borrelplekken',    types: ['bar', 'pub', 'biergarten'], eet: /tapas|wine|wijn|beer|bier|grand caf|eetcaf|bistro/i, time: '17:00' },
   dinner:    { label: 'Diner', plural: 'Restaurants',     types: ['restaurant'],         eet: /^(?!.*(lunchroom|sandwich|bakery|coffee|koffie|\btea|\bice|\bijs|gelato))/i, time: '18:30' },
-  cocktails: { label: 'Cocktails', plural: 'Cocktailbars', types: ['bar', 'pub'],         eet: /cocktail|wine|wijn|tapas|\bbar\b/i, time: '20:30' }
+  cocktails: { label: 'Cocktails', plural: 'Cocktailbars', types: ['bar', 'pub'],         eet: /cocktail|wine|wijn|tapas|\bbar\b/i, time: '20:30' },
+  activity:  { label: 'Uitje', plural: 'Uitjes',       types: [],                     eet: /^$/, time: '13:00' }
 };
+
+/** Combinaties die niet samengaan: gelegenheid → gezelschap. */
+export const CLASHES = { cocktails: 'kids', activity: 'business' };
 
 /** Met wie: optioneel, stelt extra eisen aan de plek. */
 export const COMPANY = {
@@ -35,7 +40,7 @@ const OLD_OCCASIONS = { food: ['dinner'], kids: ['lunch', 'kids'], icecream: ['c
 /** Combineer wat en met wie tot één zoekopdracht. */
 export function composeOccasion(what, who = null) {
   const o = OCCASIONS[what];
-  const title = who === 'business' ? `${['breakfast', 'dinner', 'terrace'].includes(what) ? 'Zakelijk' : 'Zakelijke'} ${o.label.toLowerCase()}`
+  const title = who === 'business' ? `${['breakfast', 'dinner', 'terrace', 'activity'].includes(what) ? 'Zakelijk' : 'Zakelijke'} ${o.label.toLowerCase()}`
     : who === 'kids' ? `Kidsproof ${o.label.toLowerCase()}`
     : who === 'adults' ? `${o.label} zonder kids` : o.label;
   // Met kinderen overdag zijn een ijssalon en een biertuin ook goede plekken.
@@ -52,9 +57,22 @@ export const EXTRA_FILTERS = {
   noChains:   { label: 'Geen ketens' },
   terrace:    { label: 'Terras' },
   veg:        { label: 'Vegetarisch' },
+  vegan:      { label: 'Veganistisch' },
+  glutenfree: { label: 'Glutenvrij' },
+  halal:      { label: 'Halal' },
   wheelchair: { label: 'Rolstoeltoegankelijk' },
-  openOnly:   { label: 'Open op dat moment' }
+  dogs:       { label: 'Hond mee' },
+  romantic:   { label: 'Romantisch' },
+  openOnly:   { label: 'Open op dat moment' },
+  price1:     { label: '€', price: 1 },
+  price2:     { label: '€€', price: 2 },
+  price3:     { label: '€€€ of meer', price: 3 }
 };
+
+/** Labels van Eet.nu bij onze kenmerken; de sleutel is het veld op een zaak (en meestal ook de wens). */
+export const EET_TAGS = { terrace: 'terrace', veg: 'vegetarian', vegan: 'vegan', glutenfree: 'glutenfree', halal: 'halal', wheelchair: 'accessible', dogs: 'allows-dogs', romantic: 'romantic', highTea: 'high-tea', breakfast: 'breakfast' };
+const YES = { wheelchair: 'yes' }; // OSM kent ook "limited", daarom is dit veld tekst
+export const setTag = (v, key) => { if (v[key] !== 'no') v[key] = YES[key] || true; }; // zegt OSM uitdrukkelijk nee, dan blijft dat staan
 
 export const MODES = {
   car:     { label: 'Auto',  icon: '🚗', osrm: 'car',  gmaps: 'driving' },
@@ -64,6 +82,7 @@ export const MODES = {
 
 export const PERSON_COLORS = ['#d63a0f', '#b5179e', '#0a7a50', '#8f5600', '#6a35d9', '#00738a'];
 export const MAX_PERSONS = 6;
+export const LIMITS = [30, 45, 60, 90, 120]; // minuten
 export const FAIR_THRESHOLD_MIN = 10;
 
 /* ── Geo ── */
@@ -94,19 +113,28 @@ export function fmtDist(m) {
 /** Ruwe snelheid ten opzichte van de auto; alleen om te bepalen waar we gaan zoeken. Op korte afstand scheelt fietsen minder. */
 const speed = (mode, dist) => (mode === 'bike' ? (dist < 15000 ? 0.45 : 0.2) : mode === 'transit' ? 0.7 : 1);
 
-/** Welk deel van de route (in autotijd) persoon A aflegt als beiden even lang onderweg zijn. */
+/** Geschatte autorit in minuten: hemelsbreed plus 30% omweg, gemiddeld 85 km/u. */
+export const driveEstimate = (a, b) => haversine(a, b) * 1.3 / 85000 * 60;
+
+/** Hoeveel minuten de reistijden samen boven ieders eigen grens uitkomen. */
+export const overLimit = (times, limits = []) => times.reduce((s, t, i) => s + (limits[i] ? Math.max(0, (t ?? 0) - limits[i]) : 0), 0);
+
 /** Geschatte looptijd in seconden: hemelsbreed plus 30% omweg, 4,8 km/u. */
 export const walkEstimate = (a, b) => Math.round(haversine(a, b) * 1.3 / (4800 / 3600));
 
+/** Welk deel van de route (in autotijd) persoon A aflegt als beiden even lang onderweg zijn. */
 export function splitFraction(modeA, modeB, dist) {
   const a = speed(modeA, dist), b = speed(modeB, dist);
   return a / (a + b);
 }
 
-/** Punt met de kortste langste reis bij verschillende vervoermiddelen, hemelsbreed geschat. */
-export function weightedCenter(points, modes) {
+/** Punt met de kortste langste reis, hemelsbreed geschat. Een reistijdgrens (minuten) trekt het punt naar die persoon toe. */
+export function weightedCenter(points, modes, limits = []) {
   const spread = maxSpread(points);
-  const worst = c => Math.max(...points.map((p, i) => haversine(c, p) / speed(modes[i], spread)));
+  const worst = c => {
+    const min = points.map((p, i) => driveEstimate(c, p) / speed(modes[i], spread));
+    return Math.max(...min) + 5 * overLimit(min, limits);
+  };
   let best = centroid(points), cost = worst(best);
   for (let step = 1; step > 0.001;) {
     const next = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
@@ -118,7 +146,7 @@ export function weightedCenter(points, modes) {
 }
 
 /** Zoekgebied voor een groep: daar waar de langste reis het kortst is. Het gemiddelde zou één verre reiziger benadelen. */
-export const groupCenter = (points, modes) => weightedCenter(points, modes);
+export const groupCenter = (points, modes, limits) => weightedCenter(points, modes, limits);
 
 export function centroid(points) {
   const n = points.length;
@@ -236,11 +264,12 @@ function parseSpans(str) {
   const s = str.trim().toLowerCase();
   if (s === 'off' || s === 'closed') return [];
   if (s === '' || s === 'open') return [[0, 1440]];
+  if (s === 'unknown') return [[0, 1440, true]]; // open, maar niet bekend hoe laat (zie eetHours)
   const spans = [];
   for (const piece of s.split(',')) {
     const p = piece.trim();
     const plus = /^(\d{1,2}:\d{2})\+$/.exec(p);
-    if (plus) { const st = toMin(plus[1]); spans.push([st, st + 240]); continue; }
+    if (plus) { const st = toMin(plus[1]); spans.push([st, st + 240], [st + 240, 1440, true]); continue; }
     const m = /^(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})\+?$/.exec(p);
     if (!m) return null;
     const st = toMin(m[1]);
@@ -256,31 +285,53 @@ function parseSpans(str) {
 export function parseOpeningHours(raw) {
   if (!raw || typeof raw !== 'string') return null;
   const text = raw.trim();
-  if (text === '24/7') return Array.from({ length: 7 }, () => [[0, 1440]]);
+  if (text === '24/7') return Object.assign(Array.from({ length: 7 }, () => [[0, 1440]]), { ph: [[0, 1440]] });
   if (UNSUPPORTED_RE.test(text)) return null;
   const week = Array.from({ length: 7 }, () => null);
+  // Een puntkomma vervangt eerdere tijden voor die dagen, een komma vult ze aan.
   const rules = text.split(/\s*(?:;|\|\|)\s*/)
-    .flatMap(r => r.split(/(?<=\d|off|closed)\s*,\s*(?=(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)\b)/))
-    .filter(Boolean);
-  let touched = false;
-  for (const rule of rules) {
-    let rest = rule.trim();
+    .flatMap(r => r.split(/(?<=\d|off|closed)\s*,\s*(?=(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)\b)/).map((rule, i) => ({ rule, add: i > 0 })))
+    .filter(r => r.rule);
+  let touched = false, ph;
+  for (const { rule, add } of rules) {
+    let rest = rule.trim(), holiday = false;
     let days = new Set(DAYS.keys());
     const dm = DAYSEL_RE.exec(rest);
     if (dm) {
       days = parseDays(dm[1].replace(/\s+/g, ''));
       if (!days) return null;
-      if (!days.size) continue; // alleen feestdagen: negeren
+      holiday = /\bPH\b/.test(dm[1]);
       rest = rest.slice(dm[0].length);
+      if (!days.size && !holiday) continue; // alleen schoolvakanties: negeren
     }
     const spans = parseSpans(rest);
     if (!spans) return null;
-    days.forEach(d => { week[d] = spans; });
-    touched = true;
+    if (holiday) ph = spans;
+    days.forEach(d => { week[d] = add && week[d] ? [...week[d], ...spans] : spans; });
+    if (days.size) touched = true;
   }
   if (!touched) return null;
   // Dagen die niet genoemd worden zijn dicht (OSM-conventie).
-  return week.map(d => d || []);
+  return Object.assign(week.map(d => d || []), { ph });
+}
+
+/** Nederlandse feestdagen, waarop gewone openingstijden vaak niet gelden. */
+export function isHoliday(date) {
+  const y = date.getFullYear(), key = (m, d) => new Date(y, m - 1, d).toDateString();
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const n = h + l - 7 * m + 114, em = Math.floor(n / 31), ed = (n % 31) + 1; // Eerste Paasdag
+  const king = new Date(y, 3, 27).getDay() === 0 ? 26 : 27;
+  return [key(1, 1), key(em, ed), key(em, ed + 1), key(4, king), key(em, ed + 39), key(em, ed + 49), key(em, ed + 50), key(12, 25), key(12, 26)].includes(date.toDateString());
+}
+
+const EET_DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']; // dag 0 is maandag bij Eet.nu
+/** Openingstijden van Eet.nu als opening_hours-tekst, of '' als ze ontbreken. */
+export function eetHours(list) {
+  if (!Array.isArray(list) || !list.length) return '';
+  const span = (from, till) => (from ? (till ? `${from}-${till}` : `${from}+`) : '');
+  return list.filter(d => EET_DAYS[d.day]).map(d => `${EET_DAYS[d.day]} ${d.closed ? 'off'
+    : [span(d.lunch_from, d.lunch_till), span(d.dinner_from, d.dinner_till)].filter(Boolean).join(',') || 'unknown'}`).join('; ');
 }
 
 /** true = open, false = dicht, null = onbekend. */
@@ -289,10 +340,23 @@ export function isOpenAt(raw, date) {
   if (!week) return null;
   const day = (date.getDay() + 6) % 7; // ma = 0
   const min = date.getHours() * 60 + date.getMinutes();
-  if (week[day].some(([s, e]) => min >= s && min < e)) return true;
-  const prev = (day + 6) % 7;
-  if (week[prev].some(([, e]) => e > 1440 && min + 1440 < e)) return true;
-  return false;
+  const holiday = isHoliday(date);
+  const look = (spans, t) => {
+    const hit = spans.filter(([a, b]) => t >= a && t < b);
+    return hit.some(x => !x[2]) ? true : hit.length ? null : false;
+  };
+  if (holiday && week.ph) return look(week.ph, min);
+  const today = look(week[day], min);
+  // Van gisteren over middernacht heen.
+  const late = look(week[(day + 6) % 7].filter(([, b]) => b > 1440), min + 1440);
+  const open = today === true || late === true ? true : today === null || late === null ? null : false;
+  return holiday && open ? null : open; // een feestdag zonder eigen regel: niet te zeggen
+}
+
+/** Open volgens OSM en Eet.nu samen; spreken ze elkaar tegen, dan weten we het niet. */
+export function venueOpen(v, date) {
+  const [a, b] = [isOpenAt(v.openingHours, date), isOpenAt(v.eetHours, date)];
+  return a === null ? b : b === null || a === b ? a : null;
 }
 
 /* ── Horeca uit OpenStreetMap ── */
@@ -331,6 +395,8 @@ export function normalizeVenue(el) {
     cocktails: yes(t.cocktails) || yes(t['drink:cocktail']) || /cocktail/i.test(`${t.name} ${t.bar || ''} ${cuisine}`),
     breakfast: yes(t.breakfast) || /breakfast|ontbijt|brunch/i.test(`${t.name} ${cuisine}`),
     veg: yes(t['diet:vegetarian']) || yes(t['diet:vegan']),
+    vegan: yes(t['diet:vegan']), glutenfree: yes(t['diet:gluten_free']), halal: yes(t['diet:halal']),
+    dogs: yes(t.dog), highTea: /high[ -]?tea/i.test(`${t.name} ${t.description || ''}`),
     wheelchair: t.wheelchair || '',
     openingHours: t.opening_hours || '',
     chain: !!(t.brand || t['brand:wikidata']),
@@ -343,11 +409,27 @@ export function normalizeVenue(el) {
   };
 }
 
+/* ── Uitjes uit OpenStreetMap ── */
+/** Soort uitje: [tag, waarde, naam, met kinderen, zonder kinderen]. */
+export const ACTIVITIES = [
+  ['tourism', 'zoo', 'Dierentuin', 1, 1], ['tourism', 'aquarium', 'Aquarium', 1, 1], ['tourism', 'theme_park', 'Pretpark', 1, 1], ['tourism', 'museum', 'Museum', 0, 1],
+  ['zoo', 'petting_zoo', 'Kinderboerderij', 1, 0], ['leisure', 'playground', 'Speeltuin', 1, 0], ['leisure', 'indoor_play', 'Binnenspeeltuin', 1, 0],
+  ['leisure', 'trampoline_park', 'Trampolinepark', 1, 1], ['leisure', 'water_park', 'Zwemparadijs', 1, 1], ['leisure', 'miniature_golf', 'Midgetgolf', 1, 1],
+  ['leisure', 'bowling_alley', 'Bowlingbaan', 1, 1], ['leisure', 'escape_game', 'Escaperoom', 0, 1], ['amenity', 'cinema', 'Bioscoop', 1, 1]
+];
+export function normalizeActivity(el) {
+  const t = el.tags || {}, kind = ACTIVITIES.find(([k, val]) => t[k] === val);
+  const v = kind && !['private', 'no'].includes(t.access) ? normalizeVenue(el) : null;
+  return v && { ...v, kind: 'activity', sub: kind[2], forKids: !!kind[3], forAll: !!kind[4] };
+}
+
 /* ── Eet.nu ── */
 const EET_KIND = c => (/\bice|\bijs|gelato/i.test(c) ? 'ice_cream' : /lunchroom|sandwich|coffee|bakery|\btea/i.test(c) ? 'cafe' : 'restaurant');
 
 /** Eet.nu vermeldt niet of een zaak een keten is; de bekendste herkennen we aan de naam. */
 const KNOWN_CHAIN = /^(subway|bagels ?(&|en|and) ?beans|la place|de beren|mcdonald|burger king|kfc|domino|new york pizza|starbucks|coffee ?company|happy italy|vapiano|la cubanita|loetje|spare ?rib express|five guys|taco bell|anne ?(&|en|and) ?max|backwerk|kwalitaria|febo|wagamama|sumo)\b/i;
+
+const webUrl = u => (/^https?:\/\//i.test(u || '') ? u : '');
 
 export function normalizeEetVenue(r) {
   const g = r.geolocation || {};
@@ -362,16 +444,29 @@ export function normalizeEetVenue(r) {
     cuisine: (r.category || '').toLowerCase(),
     category: r.category || '',
     address: [a.street, a.city].filter(Boolean).join(', '),
-    website: r.website_url || '',
+    website: webUrl(r.website_url),
     phone: r.telephone || r.mobile || '',
     rating: typeof r.rating === 'number' ? r.rating : null,
     reviews: r.counters?.reviews ?? 0,
-    eetUrl: r.url || '',
-    terrace: false, hasTerraceInfo: false, veg: false, wheelchair: '', openingHours: '',
+    eetUrl: webUrl(r.url),
+    terrace: false, hasTerraceInfo: false, veg: false, wheelchair: '', openingHours: '', eetHours: '', price: '',
+    vegan: false, glutenfree: false, halal: false, dogs: false, romantic: false, highTea: /high[ -]?tea/i.test(r.name),
     chain: KNOWN_CHAIN.test(r.name), notable: false, description: '',
     kidsArea: false, highchair: false, changingTable: false,
     pancake: /pancake|pannenkoek/i.test(`${r.category} ${r.name}`)
   };
+}
+
+/** Vul een zaak aan met de detailgegevens van Eet.nu (`null` als die niet op te halen waren). */
+export function applyDetail(v, d) {
+  if (!d) return v;
+  v.detailed = true;
+  if (d.status && d.status !== 'active') v.gone = true;
+  v.eetHours = eetHours(d.opening_hours);
+  v.price = d.prices?.price_range || '';
+  const labels = new Set(d.tags || []);
+  for (const [key, label] of Object.entries(EET_TAGS)) if (labels.has(label)) setTag(v, key);
+  return v;
 }
 
 const NAME_NOISE = /\b(restaurant|eetcaf[eé]|grand caf[eé]|caf[eé]|brasserie|bistro|lunchroom|de|het|'t|the|bar)\b|[^a-z0-9]/g;
@@ -413,6 +508,7 @@ export function mergeSources(osm, eet) {
     if (!v.address) v.address = e.address;
     if (e.pancake) v.pancake = true;
     if (e.chain) v.chain = true;
+    if (e.highTea) v.highTea = true;
   }
   return [...out, ...eet.filter(e => !done.has(e)).map(e => ({ ...e }))];
 }
@@ -526,9 +622,15 @@ export function businessScore(v, modes) {
 }
 
 export function passesFilters(v, filters, moment, { kids = false, relaxRating = false, business = false, adults = false, what = null } = {}) {
+  if (v.gone) return false; // volgens Eet.nu gestopt
+  if (filters.has('wheelchair') && v.wheelchair !== 'yes') return false;
+  if (filters.has('dogs') && !v.dogs) return false;
+  if (filters.has('openOnly') && venueOpen(v, moment) === false) return false;
+  if (what === 'activity') return kids ? !!v.forKids : !!v.forAll; // cijfers, prijs en keuken zijn hier niet bekend
+  if (what === 'hightea' && !v.highTea) return false;
   if (what === 'terrace' && !v.terrace) return false;
   // Veel cafés gaan pas om tien uur open: bij ontbijt vallen zaken af die dan zeker dicht zijn.
-  if (what === 'breakfast' && isOpenAt(v.openingHours, moment) === false) return false;
+  if (what === 'breakfast' && venueOpen(v, moment) === false) return false;
   // "Zonder kids" staat nergens geregistreerd; we laten zaken weg die zich juist op kinderen richten.
   if (adults && v.kids?.some(k => KIDS_FOCUS.includes(k))) return false;
   if (business && isMeetingPlace(v)) {
@@ -542,8 +644,10 @@ export function passesFilters(v, filters, moment, { kids = false, relaxRating = 
   if (filters.has('noChains') && v.chain) return false;
   if (filters.has('terrace') && !v.terrace) return false;
   if (filters.has('veg') && !v.veg) return false;
-  if (filters.has('wheelchair') && v.wheelchair !== 'yes') return false;
-  if (filters.has('openOnly') && isOpenAt(v.openingHours, moment) === false) return false;
+  if (['vegan', 'glutenfree', 'halal', 'romantic'].some(k => filters.has(k) && !v[k])) return false;
+  // De prijs weten we pas na het ophalen van de details; tot dan blijft een zaak meedoen.
+  const prices = [...filters].map(f => EXTRA_FILTERS[f]?.price).filter(Boolean);
+  if (prices.length && (v.price ? !prices.includes(Math.min(3, v.price.length)) : v.detailed)) return false;
   if (kids && (['bar', 'pub'].includes(v.kind) || !hasPlay(v))) return false;
   return true;
 }
@@ -568,10 +672,11 @@ export function townPenalty(town) {
   return f.max + 0.5 * f.diff - (SIZE_BONUS[town.kind] ?? 0);
 }
 
-export function rankTowns(towns, limit = 4) {
-  const ranked = towns.map(t => ({ ...t, penalty: townPenalty(t) }))
+/** Met een reistijdgrens gaan plaatsen voor die er (het meest) binnen blijven; `over` is de overschrijding in minuten. */
+export function rankTowns(towns, limit = 4, limits = []) {
+  const ranked = towns.map(t => ({ ...t, penalty: townPenalty(t), over: overLimit(t.times || [], limits) }))
     .filter(t => Number.isFinite(t.penalty))
-    .sort((a, b) => a.penalty - b.penalty);
+    .sort((a, b) => a.over - b.over || a.penalty - b.penalty);
   const out = [];
   for (const t of ranked) {
     if (out.some(o => haversine(o, t) < 2500)) continue; // geen twee keuzes in dezelfde plaats
@@ -593,7 +698,7 @@ export function recommendScore(v, bestMax) {
 /** Sorteer plekken. Wat op `moment` zeker dicht is, komt onder alles wat open of onbekend is. */
 export function sortVenues(list, mode, moment = null) {
   const incomplete = v => !v.fair;
-  const closed = new Set(moment ? list.filter(v => isOpenAt(v.openingHours, moment) === false) : []);
+  const closed = new Set(moment ? list.filter(v => venueOpen(v, moment) === false) : []);
   return list.slice().sort((a, b) => {
     if (closed.has(a) !== closed.has(b)) return closed.has(a) ? 1 : -1;
     if (incomplete(a) !== incomplete(b)) return incomplete(a) ? 1 : -1;
@@ -602,6 +707,19 @@ export function sortVenues(list, mode, moment = null) {
     if (mode === 'fast') return (a.fair.max - b.fair.max) || (a.fair.total - b.fair.total);
     return (b.rec - a.rec) || (a.distToMid - b.distToMid);
   });
+}
+
+/** Tot hoe laat "die nacht" loopt: vier uur 's ochtends na de afspraak. */
+export function nightEnd(when) {
+  const d = new Date(when);
+  if (d.getHours() >= 4) d.setDate(d.getDate() + 1);
+  d.setHours(4, 0, 0, 0);
+  return d;
+}
+/** Vertrektijd van de laatste OV-reis na `after`, of null. */
+export function pickLast(itineraries, after) {
+  const starts = itineraries.map(it => new Date(it.startTime)).filter(d => d > after);
+  return starts.length ? new Date(Math.max(...starts)) : null;
 }
 
 /* ── Agenda (.ics) ── */
@@ -643,6 +761,8 @@ export function encodeState(s) {
   if (s.who) p.set('c', s.who);
   if (s.filters.size) p.set('f', [...s.filters].join(','));
   if (s.when) p.set('w', s.when);
+  if (s.limits?.some(Boolean)) p.set('x', s.limits.map(l => l || '').join(','));
+  (s.ballot || []).forEach(v => p.append('k', fmtLoc({ ...v, label: v.name })));
   if (s.invite) p.set('inv', '1');
   if (s.town) p.set('t', fmtLoc({ ...s.town, label: s.town.name }));
   if (s.venue) p.set('v', fmtLoc({ ...s.venue, label: s.venue.name }));
@@ -656,14 +776,18 @@ export function decodeState(hash) {
   while (persons.length < 2) persons.push(null);
   const when = p.get('w');
   const m = (p.get('m') || '').split(',').map(x => (Object.hasOwn(MODES, x) ? x : null));
-  const [oldWhat, oldWho] = OLD_OCCASIONS[p.get('o')] || [];
+  const [oldWhat, oldWho] = Object.hasOwn(OLD_OCCASIONS, p.get('o')) ? OLD_OCCASIONS[p.get('o')] : [];
+  const known = (set, key) => (Object.hasOwn(set, key) ? key : null);
+  const x = (p.get('x') || '').split(',').map(Number);
   return {
     persons,
     modes: m.some(Boolean) ? persons.map((_, i) => (m.length === 1 ? m[0] : m[i]) || 'car') : null,
-    occasion: oldWhat || (p.get('o') in OCCASIONS ? p.get('o') : null),
-    who: oldWho || (p.get('c') in COMPANY ? p.get('c') : null),
-    filters: p.has('f') ? new Set((p.get('f') || '').split(',').filter(x => x in EXTRA_FILTERS)) : null,
+    occasion: oldWhat || known(OCCASIONS, p.get('o')),
+    who: oldWho || known(COMPANY, p.get('c')),
+    filters: p.has('f') ? new Set((p.get('f') || '').split(',').filter(f => known(EXTRA_FILTERS, f))) : null,
     when: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(when || '') ? when : null,
+    limits: persons.map((_, i) => (LIMITS.includes(x[i]) ? x[i] : null)),
+    ballot: p.getAll('k').slice(0, 3).map(parseLoc).filter(Boolean), // stemlijst
     invite: p.get('inv') === '1',
     town: parseLoc(p.get('t')),   // gekozen plaats
     venue: parseLoc(p.get('v'))   // voorgestelde zaak
