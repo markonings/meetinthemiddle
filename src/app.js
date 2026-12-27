@@ -1,10 +1,10 @@
 import {
   VENUE_TYPES, OCCASIONS, COMPANY, composeOccasion, EXTRA_FILTERS, MODES, PERSON_COLORS, MAX_PERSONS, FAIR_THRESHOLD_MIN,
-  haversine, centroid, splitFraction, weightedCenter, maxSpread, fmtDist, fmtMin, timeMidpoint, transitHub, decodePolyline,
+  haversine, splitFraction, weightedCenter, maxSpread, fmtDist, fmtMin, timeMidpoint, transitHub, decodePolyline,
   isOpenAt, qualityScore, kidSignals, accessSignals, businessScore, passesFilters, fairness, rankTowns, recommendScore, sortVenues, normalizeVenue,
-  buildIcs, encodeState, decodeState, mergeSources, arcPoints, adjustedRating, fmtGrade, isTakeaway, kidScore, walkEstimate
-} from './core.js?v=b9da900e';
-import { ServiceError, geocode, reverseGeocode, osrmRoute, osrmTable, transitPlan, fetchVenues, fetchBusiness, fetchTowns, fetchEetnu, pool } from './api.js?v=b9da900e';
+  buildIcs, encodeState, decodeState, mergeSources, arcPoints, adjustedRating, fmtGrade, isTakeaway, kidScore, walkEstimate, groupCenter
+} from './core.js?v=4fd02e74';
+import { ServiceError, geocode, reverseGeocode, osrmRoute, osrmTable, transitPlan, fetchVenues, fetchBusiness, fetchTowns, fetchEetnu, pool } from './api.js?v=4fd02e74';
 
 const L = window.L;
 const $ = id => document.getElementById(id);
@@ -328,7 +328,7 @@ function setPerson(i, loc) {
   formError('');
   drawPeople();
   refreshTrip();
-  if (loc) markStale();
+  markStale();
 }
 
 function setupAutocomplete(i, input, list) {
@@ -675,10 +675,10 @@ function clearSearch() {
   $('mapHint').hidden = true;
 }
 
-/** Ruw middelpunt: halverwege de reistijd bij twee personen, anders het zwaartepunt. Bij verschillend vervoer dichter bij de langzaamste. */
+/** Ruw middelpunt: halverwege de reistijd bij twee personen, anders waar de langste reis het kortst is. Bij verschillend vervoer dichter bij de langzaamste. */
 async function computeSeed() {
   const [a, b] = state.persons, [ma, mb] = state.modes;
-  if (state.persons.length > 2) return mixed() ? weightedCenter(state.persons, state.modes) : centroid(state.persons);
+  if (state.persons.length > 2) return groupCenter(state.persons, state.modes);
   try {
     if (!mixed() && ma === 'transit') {
       setStep(1, 'OV-reis tussen jullie plannen');
@@ -793,6 +793,7 @@ async function loadVenues(town, { fit = false, proposal = null } = {}) {
     list = all.filter(v => passesFilters(v, state.filters, when, rules));
     progress.notes[3] = `${all.length} gevonden ${whereText()}`;
     setStep(4, wishText(list.length, all.length));
+    if (state.eetDown && state.osmDown) throw new Error('Eet.nu en OpenStreetMap zijn even niet bereikbaar, dus we kunnen geen plekken zoeken. Probeer het over een minuut opnieuw.');
     if (list.length >= MIN_RESULTS) break;
   }
   // Te weinig goed beoordeelde plekken? Dan ook plekken zonder (goede) beoordeling tonen.
@@ -833,7 +834,12 @@ async function loadVenues(town, { fit = false, proposal = null } = {}) {
  * samenvoegen en verrijken met kwaliteit, kindvriendelijkheid en afstand.
  */
 async function gatherVenues(town, radius, occ) {
-  const tag = (on, name) => (on ? fetchEetnu(town, radius, name) : Promise.resolve([]));
+  // Eet.nu stuk? Dan door met OSM, en net als bij OSM een minuut lang niet opnieuw wachten.
+  const skipEet = state.eetDownSince && Date.now() - state.eetDownSince < 60000;
+  const eetnu = name => (skipEet ? Promise.resolve([]) : fetchEetnu(town, radius, name).then(
+    list => { if (!name) { state.eetDown = false; state.eetDownSince = 0; } return list; },
+    err => { console.warn(err); if (!name) { state.eetDown = true; state.eetDownSince = Date.now(); } return []; }));
+  const tag = (on, name) => (on ? eetnu(name) : Promise.resolve([]));
   // Overpass is soms overbelast; dan gaan we door met alleen Eet.nu.
   // Na een mislukte poging een minuut lang niet opnieuw wachten op Overpass.
   const empty = { venues: [], playgrounds: [], petZoos: [] };
@@ -848,7 +854,7 @@ async function gatherVenues(town, radius, occ) {
     .catch(err => { console.warn(err); state.osmDown = true; state.osmDownSince = Date.now(); return empty; });
   const [osm, eetAll, eetKids, eetFun, eetSeats, eetChanging, eetBreakfast, eetTerrace, eetVeg] = await Promise.all([
     osmOrEmpty,
-    fetchEetnu(town, radius),
+    eetnu(),
     tag(occ.kids || occ.adults, 'child-friendly'),
     tag(occ.kids || occ.adults, 'child-entertainment'),
     tag(occ.kids, 'child-seats'),
@@ -975,7 +981,8 @@ function renderBalance() {
   const notes = [modesLabel() + (anyTransit() ? `, aankomst ${$('whenTime').value}` : '')];
   if (state.skipped.length) notes.push(`niets gevonden in ${state.skipped.join(' en ')}`);
   if (state.usedRadius > searchRadii()[0]) notes.push(`zoekgebied vergroot tot ${fmtDist(state.usedRadius)}`);
-  if (state.relaxed) notes.push('weinig goed beoordeelde plekken, dus ook plekken zonder beoordeling');
+  if (state.eetDown) notes.push('Eet.nu is even onbereikbaar, dus beoordelingen en veel plekken ontbreken nu');
+  else if (state.relaxed) notes.push('weinig goed beoordeelde plekken, dus ook plekken zonder beoordeling');
   if (state.osmDown) notes.push(`OpenStreetMap is even onbereikbaar, dus ${occasion().business ? 'de meeste hotels' : 'bars en speeltuinen'} ontbreken nu`);
   if (occasion().kids && state.venues.length) notes.push('elke plek heeft volgens Eet.nu of OpenStreetMap iets om te spelen; bel even wat er precies is');
   if (state.occasion === 'breakfast') notes.push('vraag na of ze ontbijt serveren, dat is zelden vastgelegd');
@@ -1302,6 +1309,7 @@ $('addPerson').addEventListener('click', () => {
   state.modes.push(state.modes.at(-1));
   renderPersons();
   $(`addr${state.persons.length - 1}`).focus();
+  markStale();
 });
 $('inviteBtn').addEventListener('click', invite);
 $('editBtn').addEventListener('click', () => setEditing(document.body.classList.contains('collapsed')));

@@ -44,3 +44,8 @@ test('hedged: trage of kapotte server, dan de volgende; eerste antwoord wint', a
   assert.equal(await run({ a: [1, new Error('x')], b: [1, 'b'] }), 'b');
   await assert.rejects(run({ a: [1, new Error('x')], b: [1, new Error('y')] }), /Geen enkele server/);
 });
+
+test('Eet.nu: een storing is een fout met de naam van de dienst, geen lege lijst', async () => {
+  const { fetchEetnu } = await import('../src/api.js');
+  await withFetch([503], () => assert.rejects(fetchEetnu({ lat: 52, lon: 5 }, 1500), e => e instanceof ServiceError && /^Eet\.nu/.test(e.message)));
+});

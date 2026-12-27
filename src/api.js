@@ -1,5 +1,5 @@
 // Alle netwerkverzoeken. Uitsluitend open diensten zonder API-sleutel.
-import { VENUE_TYPES, normalizeVenue, dedupeVenues, normalizeEetVenue } from './core.js?v=b9da900e';
+import { VENUE_TYPES, normalizeVenue, dedupeVenues, normalizeEetVenue } from './core.js?v=4fd02e74';
 
 const PHOTON = 'https://photon.komoot.io';
 const OSRM = profile => `https://routing.openstreetmap.de/routed-${profile}`;
@@ -255,7 +255,7 @@ export async function fetchTowns(center, radius, opts) {
   if (BENELUX(center)) {
     placesPromise ??= fetchRetry('De plaatsenlijst', new URL('../data/places.json', import.meta.url)).catch(err => { placesPromise = null; throw err; });
     const { places } = await placesPromise;
-    const { haversine } = await import('./core.js?v=b9da900e');
+    const { haversine } = await import('./core.js?v=4fd02e74');
     return places
       .map(([name, lat, lon, population]) => ({ name, lat, lon, population, kind: kindFor(population) }))
       .filter(t => haversine(center, t) <= radius);
@@ -299,7 +299,7 @@ export async function fetchEetnu(center, radius, tag = null) {
     return `${EETNU}?${p}`;
   };
   if (eetCache.has(url(1))) return eetCache.get(url(1));
-  const get = page => fetchJSON(url(page), { timeout: 12000, headers: { Accept: 'application/json' } });
+  const get = page => fetchJSON(url(page), { timeout: 8000, headers: { Accept: 'application/json' } });
   try {
     const first = await get(1);
     // Een stad heeft er al snel meer dan honderd; zonder de rest missen we zaken én herkennen we afhaalzaken niet.
@@ -309,7 +309,6 @@ export async function fetchEetnu(center, radius, tag = null) {
     if (!rest.includes(null)) eetCache.set(url(1), list);
     return list;
   } catch (err) {
-    console.warn('Eet.nu niet bereikbaar:', err.message);
-    return [];
+    throw new ServiceError('Eet.nu', err);
   }
 }

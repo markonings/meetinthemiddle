@@ -117,6 +117,9 @@ export function weightedCenter(points, modes) {
   return best;
 }
 
+/** Zoekgebied voor een groep: daar waar de langste reis het kortst is. Het gemiddelde zou één verre reiziger benadelen. */
+export const groupCenter = (points, modes) => weightedCenter(points, modes);
+
 export function centroid(points) {
   const n = points.length;
   return { lat: points.reduce((s, p) => s + p.lat, 0) / n, lon: points.reduce((s, p) => s + p.lon, 0) / n };
@@ -296,7 +299,7 @@ export function isOpenAt(raw, date) {
 const yes = v => v === 'yes' || v === 'only';
 
 /** Afhaal-, bezorg- en snackzaken: daar spreek je niet af. Kijkt naar de Eet.nu-categorie, de naam en de OSM-gegevens. */
-const TAKEAWAY_NAME = /afhaal|bezorg|take ?-?away|\bto go\b|cafetaria|snackbar|snackcorner|friet|frituur|shoarma|d[öo]ner|kebab/i;
+const TAKEAWAY_NAME = /afhaal|bezorg|take ?-?away|\bto go\b|cafetaria|\bsnack|\bpatat|\bfrites\b|friet|frituur|shoarma|d[öo]ner|kebab|^(domino['’]s|new york pizza|febo|kwalitaria)(?![a-z])/i;
 const SNACK_CUISINE = /^(friture|snack|kebab|fast food|chips|fries|doner|shawarma)$/;
 export function isTakeaway(v) {
   if (v.takeawayOnly || EET_EXCLUDE.test(v.category || '') || TAKEAWAY_NAME.test(v.name)) return true;
@@ -374,26 +377,44 @@ export function normalizeEetVenue(r) {
 const NAME_NOISE = /\b(restaurant|eetcaf[eé]|grand caf[eé]|caf[eé]|brasserie|bistro|lunchroom|de|het|'t|the|bar)\b|[^a-z0-9]/g;
 export const normName = n => n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(NAME_NOISE, '');
 
+/** Zelfde zaak? 3 = zelfde naam, 2 = zelfde kernnaam, 1 = de ene naam staat als hele woorden in de andere, 0 = nee. */
+function nameMatch(a, b) {
+  const words = n => n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’]/g, '').split(/[^a-z0-9]+/).filter(Boolean);
+  const wa = words(a), wb = words(b);
+  if (wa.join(' ') === wb.join(' ')) return 3;
+  const ka = normName(a), kb = normName(b);
+  if (!ka || !kb) return 0;
+  if (ka === kb) return 2;
+  const core = list => list.filter(w => normName(w));
+  const [short, long] = [core(wa), core(wb)].sort((x, y) => x.length - y.length);
+  return short.join('').length > 4 && ` ${long.join(' ')} `.includes(` ${short.join(' ')} `) ? 1 : 0;
+}
+
 /**
- * Voeg Eet.nu-zaken samen met OSM: dezelfde zaak (zelfde kernnaam binnen 150 m)
- * krijgt de beoordeling en link van Eet.nu; nieuwe zaken komen erbij.
+ * Voeg Eet.nu-zaken samen met OSM: dezelfde zaak (gelijkende naam binnen 150 m) krijgt de beoordeling en link
+ * van Eet.nu; nieuwe zaken komen erbij. De beste overeenkomst gaat voor en elke zaak wordt één keer gekoppeld,
+ * zodat een buurman met een gelijkende naam geen cijfer overschrijft.
  */
 export function mergeSources(osm, eet) {
   const out = osm.map(v => ({ ...v }));
-  for (const e of eet) {
-    const key = normName(e.name);
-    const match = key && out.find(v => haversine(v, e) < 150 && (normName(v.name) === key || (key.length > 4 && (normName(v.name).includes(key) || key.includes(normName(v.name)) && normName(v.name).length > 4))));
-    if (match) {
-      Object.assign(match, { rating: e.rating, reviews: e.reviews, eetUrl: e.eetUrl, eetId: e.eetId, category: e.category });
-      if (!match.website) match.website = e.website;
-      if (!match.address) match.address = e.address;
-      if (e.pancake) match.pancake = true;
-      if (e.chain) match.chain = true;
-    } else {
-      out.push({ ...e });
-    }
+  const pairs = [];
+  for (const e of eet) for (const v of out) {
+    const dist = haversine(v, e), score = dist < 150 ? nameMatch(v.name, e.name) : 0;
+    if (score) pairs.push({ v, e, score, dist });
   }
-  return out;
+  pairs.sort((x, y) => y.score - x.score || x.dist - y.dist);
+  const taken = new Set(), done = new Set();
+  for (const { v, e, score } of pairs) {
+    if (done.has(e)) continue;
+    if (taken.has(v)) { if (score === 3) done.add(e); continue; } // dubbele vermelding op Eet.nu
+    taken.add(v); done.add(e);
+    Object.assign(v, { rating: e.rating, reviews: e.reviews, eetUrl: e.eetUrl, eetId: e.eetId, category: e.category });
+    if (!v.website) v.website = e.website;
+    if (!v.address) v.address = e.address;
+    if (e.pancake) v.pancake = true;
+    if (e.chain) v.chain = true;
+  }
+  return [...out, ...eet.filter(e => !done.has(e)).map(e => ({ ...e }))];
 }
 
 /** Beoordeling gecorrigeerd voor weinig reviews (Bayesiaans gemiddelde rond 65). */

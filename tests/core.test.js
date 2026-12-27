@@ -338,3 +338,40 @@ test('walkEstimate: 1 km hemelsbreed is ruim een kwartier lopen', async () => {
   const min = walkEstimate({ lat: 52, lon: 5 }, { lat: 52.009, lon: 5 }) / 60;
   assert.ok(min > 15 && min < 18, String(min));
 });
+
+test('midden voor een groep: de langste reis zo kort mogelijk, ook bij gelijk vervoer', async () => {
+  const { groupCenter, haversine } = await import('../src/core.js');
+  // Vijf mensen in de Randstad en één in Maastricht.
+  const pts = [[52.374, 4.89], [52.158, 4.493], [51.922, 4.479], [52.09, 5.122], [52.381, 4.637], [50.848, 5.689]].map(([lat, lon]) => ({ lat, lon }));
+  const c = groupCenter(pts, pts.map(() => 'car'));
+  const d = pts.map(p => haversine(c, p));
+  assert.ok(Math.max(...d) < 100000, `verste reis ${Math.round(Math.max(...d) / 1000)} km`);
+});
+
+test('afhaalketens en snackzaken zijn altijd afhaal, cafés met een gelijkende naam niet', async () => {
+  const { isTakeaway } = await import('../src/core.js');
+  for (const name of ["Domino's", 'Domino’s Pizza Zwolle', 'New York Pizza', 'FEBO', 'Kwalitaria De Hoek', 'Snack Point', 'Patatzaak Jan', 'Frites Atelier']) {
+    assert.equal(isTakeaway({ name, category: 'Pizza' }), true, name);
+    assert.equal(isTakeaway({ name, cuisine: 'kebab, pizza' }), true, name);
+  }
+  for (const name of ['Café Domino', 'Domino', 'Restaurant New York', 'Pizzeria Napoli']) assert.equal(isTakeaway({ name, category: 'Pizza' }), false, name);
+});
+
+test('samenvoegen: elke zaak houdt zijn eigen cijfer', () => {
+  const e = (id, name, rating, dlat, category = 'Dutch') => normalizeEetVenue({ id, name, category, rating, counters: { reviews: 50 }, geolocation: { latitude: 52.5 + dlat, longitude: 6 } });
+  const osm = [{ id: 'node/1', name: 'Eetcafé De Markt', lat: 52.5, lon: 6 }];
+  const rating = (list, name) => list.find(v => v.name === name)?.rating;
+  for (const order of [l => l, l => [...l].reverse()]) {
+    const a = mergeSources(osm, order([e(1, 'Eetcafé De Markt', 88, 0.0001), e(2, 'Marktzicht', 60, 0.0002)]));
+    assert.equal(rating(a, 'Eetcafé De Markt'), 88);
+    assert.equal(rating(a, 'Marktzicht'), 60);
+    const b = mergeSources(osm, order([e(1, 'Eetcafé De Markt', 88, 0.0001), e(3, 'Cafetaria De Markt', 60, 0.0002, 'Snackbar')]));
+    assert.equal(rating(b, 'Eetcafé De Markt'), 88);
+    assert.equal(b.find(v => v.name === 'Eetcafé De Markt').category, 'Dutch');
+  }
+  // Los woord in een langere naam blijft dezelfde zaak; een stuk van een woord niet.
+  assert.equal(mergeSources([{ id: 'n', name: 'Loetje aan de Haven', lat: 52.5, lon: 6 }], [e(4, 'Loetje', 80, 0.0001)]).length, 1);
+  assert.equal(mergeSources([{ id: 'n', name: 'Marktzicht', lat: 52.5, lon: 6 }], [e(5, 'De Markt', 80, 0.0001)]).length, 2);
+  // Twee vermeldingen van dezelfde zaak op Eet.nu geven geen dubbele kaart.
+  assert.equal(mergeSources(osm, [e(1, 'Eetcafé De Markt', 88, 0.0001), e(6, 'Eetcafé De Markt', 70, 0.0002)]).length, 1);
+});

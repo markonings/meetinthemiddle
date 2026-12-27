@@ -4,7 +4,7 @@ Webapp om af te spreken met mensen die ver weg wonen. Vul in waar iedereen vanda
 
 ## Wat het doet
 
-- **Plaatsen in het midden.** Eerst een ruw middelpunt: halverwege de reistijd (twee personen) of het zwaartepunt (groep). Daaromheen zoekt de app steden en dorpen, berekent ieders reistijd en kiest op kortste maximale reistijd, gelijke verdeling en grootte van de plaats. Bij OV telt ook de halte halverwege de reis mee. Je kunt een andere plaats kiezen of het midden op de kaart verslepen.
+- **Plaatsen in het midden.** Eerst een ruw middelpunt: halverwege de reistijd (twee personen) of het punt waar de langste reis het kortst is (groep). Daaromheen zoekt de app steden en dorpen, berekent ieders reistijd en kiest op kortste maximale reistijd, gelijke verdeling en grootte van de plaats. Bij OV telt ook de halte halverwege de reis mee. Je kunt een andere plaats kiezen of het midden op de kaart verslepen.
 - **Vervoer per persoon:** de een met de auto, de ander met OV of fiets. Het zoekgebied schuift naar wie langzamer reist; "eerlijk" betekent gelijke reistijd, niet gelijke afstand of kosten.
 - **Wat:** ontbijt, koffie, lunch, terras, borrel, diner of cocktails, elk met een passend standaardtijdstip.
 - **Met wie (optioneel):** zakelijk, kidsproof of zonder kids. Zonder kids laat zaken weg die zich op kinderen richten; een garantie is het niet.
